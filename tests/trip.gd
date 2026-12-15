@@ -1,0 +1,187 @@
+extends SceneTree
+var g
+var fails = 0
+const Layout = preload("res://scripts/layout.gd")
+
+
+func verify(ok, what):
+	if not ok:
+		fails += 1
+		push_error(what)
+	else:
+		print("PASS ", what)
+
+
+func advance(s):
+	for i in ceili(s * 30.):
+		if not g.home and not g.paused:
+			g.tick(1. / 30.)
+
+
+func turn(d):
+	while g.facing != d:
+		g.move(0, 1)
+		advance(.27)
+
+
+func fight():
+	for i in 200:
+		if not g.engaged or g.home:
+			return
+		if not g.can_see(g.target):
+			g.move(0, 1)
+		else:
+			for h in 4:
+				if g.cooldown[h] <= 0 and g.engaged:
+					var skill = (
+						(h == 0 and g.target.kind == 3 and g.target.timer < 1.6)
+						or h == 1
+						or (h == 2 and g.target.kind == 1)
+					)
+					g.act(h + 4 if skill else h, g.target)
+		advance(.35)
+	verify(false, "Combat ended")
+
+
+func walk(dest):
+	for step in 200:
+		if g.tile == dest:
+			return true
+		var from = {g.tile: g.tile}
+		var frontier = [g.tile]
+		for at in frontier:
+			for d in Layout.DIR:
+				var n = at + d
+				if not from.has(n) and g.cells.walkable(n):
+					from[n] = at
+					frontier.append(n)
+		if not from.has(dest):
+			return false
+		var next = dest
+		while from[next] != g.tile:
+			next = from[next]
+		turn(Layout.DIR.find(next - g.tile))
+		fight()
+		if g.home:
+			return false
+		g.move(0, 0)
+		advance(.3)
+		fight()
+		if g.home:
+			return false
+	return false
+
+
+func _initialize():
+	await process_frame
+	g = load("res://scripts/trip.gd").new()
+	g.slot_path = "user://test_trip_tmp"
+	g.saving = false
+	root.add_child(g)
+	g.set_process(false)
+	g.saving = true
+	g.world_seed = (
+		int(OS.get_environment("BRINE_TEST_SEED"))
+		if OS.has_environment("BRINE_TEST_SEED")
+		else 75349
+	)
+	g.depart()
+	verify(g.depth == 0 and not g.home, "Enter generated first floor")
+	var first = g.state.plan.duplicate()
+	g.act(2, g.target)
+	advance(.4)
+	var remaining = g.enemies[0].hp
+	g.leave()
+	g.service("recruit")
+	g.service("swap")
+	g.service("buy")
+	g.depart()
+	verify(
+		(
+			g.paused
+			and g.enemies[0].hp == remaining
+			and remaining < 110
+			and g.ranger
+			and g.potions == 4
+		),
+		"Retreat, recruit, supply and resume"
+	)
+	g.pause_game()
+	fight()
+	var initial = g.xp
+	g.leave()
+	g.rest()
+	g.depart()
+	verify(g.state.plan != first and g.enemies[0].hp == 110, "Rest regenerates floor")
+	g.act(2, g.target)
+	advance(.5)
+	fight()
+	verify(g.xp == initial, "Repeated kill grants no XP")
+	for d in 2:
+		var item = g.state.marks.find_key("key" if d == 0 else "plate")
+		verify(walk(item), "Reach puzzle item")
+		if d == 0:
+			verify(walk(Vector2i(7, 3)), "Reach gate")
+			turn(0)
+			g.interact()
+		verify(g.state.unlocked and not g.cells.blocked.has(Layout.GATE), "Open gate")
+		var room = g.state.marks.find_key("secret")
+		verify(walk(Vector2i(clampi(room.x, 1, 13), room.y)), "Reach hidden room")
+		turn(Layout.DIR.find(room - g.tile))
+		g.interact()
+		g.interact()
+		verify(g.state.secret and not g.state.marks.has(room), "Open and loot secret")
+		if g.state.marks.values().has("chest"):
+			walk(g.state.marks.find_key("chest"))
+		verify(
+			g.potions == 5 + d and not g.state.marks.values().has("chest"),
+			"Collect potion exactly once"
+		)
+		verify(walk(Layout.DOWN), "Reach stairs")
+		g.state.pins.append(Layout.DOWN)
+		g.save_trip("quick")
+		g.interact()
+		verify(g.depth == d + 1, "Descend")
+		g.interact()
+		verify(g.depth == d and g.state.unlocked, "Ascend preserving state")
+		g.load_trip("quick")
+		verify(
+			(
+				g.depth == d
+				and g.tile == Layout.DOWN
+				and g.state.secret
+				and g.state.pins.has(Layout.DOWN)
+			),
+			"Restore quicksave"
+		)
+		g.interact()
+	verify(walk(Vector2i(7, 8)), "Approach Gaoler")
+	advance(4)
+	fight()
+	verify(g.won and g.bag.has("Breakwater"), "Kill Salt Gaoler")
+	g.leave()
+	g.free()
+	g = load("res://scripts/trip.gd").new()
+	g.slot_path = "user://test_trip_tmp"
+	root.add_child(g)
+	g.set_process(false)
+	verify(g.home and g.won and g.gold > 100, "Extract and restore town checkpoint")
+	verify(
+		g.items.size() == 3 and g.careers[0].xp > 0, "Relic inventory and hero XP survive restart"
+	)
+	g.load_trip("quick")
+	g.interact()
+	g.hp = [1, 1, 1, 1]
+	for i in 5:
+		g.move(0, 0)
+		advance(.3)
+	verify(g.engaged, "Approach for wipe test")
+	advance(60)
+	verify(g.home and g.hp.max() == 0, "Defeated party returns to town")
+	g.gold = 0
+	g.rest()
+	verify(g.hp.min() > 0 and not g.floors, "Recover at zero gold")
+	for name in ["auto", "quick"]:
+		DirAccess.remove_absolute(g.slot_path + "." + name)
+	await create_timer(.8).timeout
+	quit(fails)
