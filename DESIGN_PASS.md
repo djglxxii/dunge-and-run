@@ -86,7 +86,7 @@ At zero health, incapacitate the adventurer. Let survivors stabilize them before
 | Consecutive encounters | Finish a fight with low stamina. Compare immediate contact with another patrol against walking or waiting before contact. Repeat after disengaging. | Does stamina recover gradually while moving and standing still, with no instant refill after either outcome? |
 | Ending a turn early | Have one adventurer attack, one defend, and two defend through End Turn. | Do all three defenders receive the same defensive bonuses and extra stamina recovery while the attacker receives neither? Does spending the last action end the turn automatically? |
 | Attacking while surrounded | Select a target, turn away, then try a melee attack, a bow, a directional spell, and a radial spell. | Does only the radial spell reach the enemy behind the party? Does its preview identify allies at risk? |
-| Turning costs a full party turn | Preview the new facing and exposed ranks before a 90-degree or 180-degree turn. | Can players face a rear ambush in one turn without an enemy action midway through the rotation? |
+| Turning costs the active hero’s action | Preview the new facing and exposed ranks before a 90-degree or 180-degree turn. | Can players face a rear ambush quickly enough when monsters act between heroes? |
 | Dual wielding | Attack with two identical weapons at low and high dual-wielding skill. Start with enough stamina for both strikes. | Does one action produce two strikes and spend both stamina costs? Do off-hand accuracy and damage improve as skill rises? |
 | Weapon switching | Switch from a sword and shield to a bow, then try to switch back on the same turn. | Does the first switch preserve the action, update reach, and remove the shield bonus? Is a second switch blocked until the next turn? |
 | Clicking a two-handed weapon while both hand slots are occupied | Give it one attack button spanning both slots. Explain disabled gear on hover. | Can a player tell why the Pixie stopped swinging when the potion expired? |
@@ -123,7 +123,7 @@ Test these proposals in the same corridor, junction, and dead end. Check that th
 | Player waits in a corridor | A patrolling monster keeps moving. Contact across an open tile edge stops real time immediately. Diagonals, walls, and closed doors block contact. Opening a separating door triggers a fresh check. | Repeat while walking toward the monster. Both approaches should start one encounter without a free hit or a queued step. |
 | Player studies the encounter | Freeze the dungeon between turns. Advance nearby alerted enemies by their actions and leave distant patrols frozen. | Waiting a minute to decide should yield the same result as acting immediately, including mana, cooldowns, and reinforcements. |
 | First decision | Start combat automatically. Show enemies, threat directions, initiative, and escape odds alongside the character cards. | Can players identify who acts first and find Disengage on their first turn? Does an ambush resolve before they can flee? |
-| Nearby patrols | Test combat noise, a call for help, and line of sight separately. Keep an unaware patrol nearby for comparison. | Does each alerted monster wait for the enemy turn to advance while the unaware patrol stays put? |
+| Nearby patrols | Test combat noise, a call for help, and line of sight separately. Keep an unaware patrol nearby for comparison. | Does each alerted monster wait for its own turn to advance while the unaware patrol stays put? |
 | Reinforcements from behind | Bring a patrol into contact behind the party during an ongoing fight. | Does the patrol keep the existing turn order and receive only the normal rear-attack bonus when it attacks? |
 | Surprise check | Repeat the same rear approach with quiet and noisy gear, first against an unaware target and then against an alert one. | Over repeated encounters, do noise and alertness each reduce the chance of surprise? |
 | Rear ambush | Compare a normal enemy opening with a successful ambush. Warn of opponents behind the party before contact through directional sound and a visual cue. | Verify the party acts immediately after the ambush turn and the accuracy and critical-hit bonuses expire. Can a wounded party survive long enough to turn around? |
@@ -132,7 +132,7 @@ Test these proposals in the same corridor, junction, and dead end. Check that th
 | Closing off the last enemy | Test ending contact when a closed door separates the party from the last living enemy. Preserve its health and party cooldowns. | Can repeated opening and closing grant victory rewards, refresh abilities, or deal repeated damage without a response? |
 | Escape and renewed contact | Verify that Disengage is unavailable when surrounded. Clear one route and check that a successful escape follows the nearest clear path. Prevent attacks during protection. | Try a dead end, a surrounded party, and a boss doorway. Watch for immediate re-engagement, free attacks, or passing through enemies. |
 | Cooldowns after combat | Use a spell with a limited number of expedition uses. Compare winning with disengaging, waiting, and entering another fight. | Does victory clear the cooldown while escape preserves the remaining rounds? Do both outcomes leave the spent use consumed? |
-| Fight ends | Defeat the last adjacent enemy while alerted skeletons approach. Verify they resume real-time movement immediately. | A second adjacent enemy should join the current encounter without a new initiative roll or out-of-combat recovery. |
+| Fight ends | Defeat the last adjacent enemy while alerted skeletons approach. Verify they resume real-time movement immediately. | A second adjacent enemy should join the current encounter, rolling its own initiative, without out-of-combat recovery. |
 
 ## 3. First biome proposal — The Saltglass Reach
 
@@ -174,7 +174,7 @@ The first two dungeons teach different skills. Brine Cells favors players who wa
 
 A **Crustguard** blocks a two-tile-wide passage. A **Wickling** behind it lifts a lantern and starts ringing a handbell. The party can shoot the caller, interrupt it with a spell, or brace for a flank. If the call finishes, two **Salt Skitters** rush in from a side passage the player passed earlier. The handbell, raised lantern, and pulsing icon convey the same warning.
 
-The encounter should work with four melee adventurers too. The caller steps forward after ringing. A party that withstands the charge can finish the encounter without a ranged attack. Every attack is manual, and the party’s turn gives time to read the formation.
+The encounter should work with four melee adventurers too. The caller steps forward after ringing. A party that withstands the charge can finish the encounter without a ranged attack. Every attack is manual, and each hero’s turn gives time to read the formation.
 
 ### Loot that changes the next decision
 
@@ -195,7 +195,7 @@ Use the early dungeon crawlers as references for readable silhouettes, strong pe
 | --- | --- | --- |
 | First-person dungeon | Blue-black stone, chalky deposits, teal reflections and amber oil lamps. Use real recesses in walls and chunky pixel textures. Keep bloom on bright sources. | From three tiles away, distinguish a side exit, an enemy and an interactable lever at once. |
 | Monsters | The Crustguard has a broad shell, the Wickling a high crooked lantern, and the Skitter a low triangular body. Begin with idle, anticipation, attack, hit and collapse poses. | Recognize each creature in silhouette. Read its attack without relying on color. |
-| Party panel | Static portraits in dark copper frames. Reserve bright accents for readiness, danger and the selected action. Show the same small directional indicators during the party’s turn. | At 1080p, enlarged UI, and ultrawide, the panel never covers the central enemy or obscures a floor plate. |
+| Party panel | Static portraits in dark copper frames. Reserve bright accents for readiness, danger and the selected action. Show the same small directional indicators during each hero’s turn. | At 1080p, enlarged UI, and ultrawide, the panel never covers the central enemy or obscures a floor plate. |
 | Overworld | Pale salt ridges frame the paths. A warm, continuous line marks accessible branches. An embossed check marks cleared stops. | In a still image, distinguish reachable, cleared, passed, and mystery nodes without animation. |
 | Settlement | Warm roof tiles and dry timber contrast with the cold dungeon. A repaired roof or taller chimney shows a building upgrade. | Recognize the Tavern and Blacksmith at night without reading their labels. |
 

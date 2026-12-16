@@ -92,7 +92,9 @@ func chip(r, text, cmd, desc, active = true, ink = GOLD):
 func command_bar(base):
 	var p = base - Vector2(0, 84)
 	panel(Rect2(p, Vector2(533, 80)), RED if g.enemy_side else GOLD)
-	var side = "ENEMY TURN" if g.enemy_side else "YOUR TURN"
+	var side = "ENEMY TURN"
+	if g.active_hero() >= 0:
+		side = g.HEROES[g.active_hero()].to_upper() + "’S TURN"
 	label(
 		"ROUND %d    /    %s" % [g.round_no, side],
 		p.x + 14,
@@ -119,7 +121,7 @@ func command_bar(base):
 			Rect2(x, p.y + 36, v[2], 33),
 			v[1],
 			["turn", v[0]],
-			"Turn the party • uses the full turn",
+			"Turn the party   •   Uses the active hero’s action",
 			g.has_turn()
 		)
 		x += v[2] + 5
@@ -128,17 +130,66 @@ func command_bar(base):
 		Rect2(x, p.y + 36, 123, 33),
 		"Flee %d%%" % odds if odds else "Trapped",
 		["flee"],
-		"X   Attempt escape before acting" if odds else "No open retreat route",
+		"X   Attempt escape   •   Uses the active hero’s action" if odds else "No open retreat route",
 		g.has_turn() and odds > 0
 	)
 	chip(
 		Rect2(x + 129, p.y + 36, 168, 33),
 		"End Turn",
 		["end"],
-		"Space   Continue casts and defend with unused actions",
+		"Space   Active hero defends, or completes a pending cast",
 		g.choice(),
 		CYAN
 	)
+
+
+# Initiative strip for the current round. Acted entries dim; the active one glows.
+func turn_order():
+	var shown = []
+	for n in g.queue.size():
+		var entry = g.queue[n]
+		var down = g.hp[entry.hero] <= 0 if entry.has("hero") else entry.foe.hp <= 0
+		if not down:
+			shown.append([n, entry])
+	var widths = []
+	var total = -6.
+	for item in shown:
+		var w = font.get_string_size(g.entry_name(item[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22
+		widths.append(w)
+		total += w + 6
+	var x = (size.x - total) * .5
+	for k in shown.size():
+		var n = shown[k][0]
+		var entry = shown[k][1]
+		var r = Rect2(x, 60, widths[k], 26)
+		var hero = entry.has("hero")
+		var ink = CYAN if hero else RED
+		var now = g.current and is_same(g.current, entry)
+		var skipped = g.skips(entry)
+		var past = n < g.turn_at or skipped
+		draw_rect(r.grow(2), Color("100f11"))
+		draw_rect(r, Color("3a3020") if now else DARK)
+		var edge = PAPER if now else ink * Color(1, 1, 1, .45 if past else .9)
+		draw_rect(r, edge, false, 2 if now else 1)
+		label(
+			g.entry_name(entry),
+			r.get_center().x,
+			r.position.y + 18,
+			14,
+			PAPER if now else (Color("7d7468") if past else ink),
+			true
+		)
+		var desc = "Initiative %d" % int(entry.init)
+		if skipped:
+			desc += "   •   Surprised, skips round 1"
+		elif past:
+			desc += "   •   Acted this round"
+		if hero:
+			button(r, ["noop"], desc)
+		else:
+			desc = g.NAMES[entry.foe.kind] + "   •   " + desc + "   •   Click to target"
+			button(r, ["target", entry.foe], desc)
+		x += widths[k] + 6
 
 
 func party():
@@ -165,13 +216,15 @@ func party():
 		button(
 			portrait,
 			["slot", slot],
-			"Select two portraits to swap   •   In combat, both spend an action"
+			"Select two portraits to swap   •   In combat, the active hero swaps with a partner"
 		)
 		label(g.HEROES[i], p.x + 92, p.y + 25, 18, PAPER)
 		label(str(i + 1), p.x + 244, p.y + 24, 14, GOLD, true)
 		var state = g.attack_type(i)
 		if g.hp[i] <= 0:
 			state = "Fallen"
+		elif g.engaged and g.round_no == 1 and g.surprise < 0:
+			state = "Surprised"
 		elif casting:
 			state = "Casting"
 		elif g.guarding.has(i):
@@ -212,7 +265,7 @@ func party():
 			),
 			(
 				g.hp[i] > 0
-				and (not g.engaged or (g.choice() and not g.switched.has(i) and not casting))
+				and (not g.engaged or (g.ready_for(i) and not g.switched.has(i) and not casting))
 			)
 		)
 		if casting:
@@ -257,7 +310,7 @@ func party():
 				Rect2(p + Vector2(210, 99), Vector2(45, 34)),
 				"Def",
 				["def", i],
-				"Defend  •  Mitigate damage and recover extra stamina",
+				"Defend  •  Mitigate damage until next turn and recover extra stamina",
 				ready
 			)
 			var delay = g.cast_cd[g.identity(i)]
@@ -400,7 +453,7 @@ func _draw():
 		button(
 			Rect2(18, 125, 181, 28),
 			["drink"],
-			"Heal most wounded hero for 40   •   Uses their action"
+			"Heal most wounded hero for 40   •   In combat uses the active hero’s action"
 		)
 		label("M   Map     I   Party     B   Bestiary", 20, 173, 16)
 		label("L   Log     H   Help     X   " + ("Flee" if g.engaged else "Leave"), 20, 199, 16)
@@ -417,7 +470,7 @@ func _draw():
 				Rect2(20, 265, 230, 40),
 				"F   " + ("Slam gate" if g.depth == 1 else "Spring floor trap"),
 				["hazard"],
-				"Spend a selected or available action",
+				"The active hero operates it   •   Uses their action",
 				g.choice()
 			)
 	else:
@@ -433,7 +486,10 @@ func _draw():
 	if g.expedition:
 		text = g.hint()
 	if g.engaged:
-		text = "Choose a card action   •   Tab to target" if not g.enemy_side else "Enemies acting"
+		text = "Enemy turn   •   %s" % g.entry_name(g.current)
+		if g.active_hero() >= 0:
+			text = "%s’s turn   •   Choose an action   •   Tab to target" % g.HEROES[g.active_hero()]
+		turn_order()
 		if g.round_no == 1:
 			label(g.opener, mid, 48, 18, GOLD, true)
 	if g.grace > 0:
@@ -559,7 +615,9 @@ func action_tip(a):
 		if g.energy[i] < g.cost(a):
 			text += "   •   Low stamina: reduced accuracy and damage"
 		return text
-	var text = ["Intercept attacks for one round", "Power strike", "Frost strike", "Heal 35"][i]
+	var text = [
+		"Intercept attacks until Brom’s next turn", "Power strike", "Frost strike", "Heal 35"
+	][i]
 	if a == 6 and g.target and g.target.wind:
 		text += "    Interrupt %d%%" % g.interrupt_odds(i, g.target)
 	return text + "   •   %d " % g.cost(a) + ("MP" if i >= 2 else "STA")

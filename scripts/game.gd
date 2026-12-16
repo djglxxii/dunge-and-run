@@ -56,6 +56,8 @@ const POWER = [[24, 15], [16, 14], [18, 21], [14, 22], [20, 15]]
 const COST = [[22, 13], [9, 10], [8, 15], [7, 17], [13, 8]]
 const SKILL_COST = [18, 20, 15, 16]
 const RECOVERY = [2, 2, 2, 2]
+# Monster initiative before the d10: Crustguard, Wickling, Salt Skitter, Salt Gaoler.
+const QUICKNESS = [7, 11, 13, 9]
 const TRAITS = ["Resists physical", "Resists fire", "Weak to magic", "Armored until exposed"]
 const LORE = [
 	"Drowned sentries still standing watch.",
@@ -79,14 +81,18 @@ var charges = [0, 0, 3, 3]
 var venom = [0., 0., 0., 0.]
 var round_no = 0
 var enemy_side = false
-var first_enemy = false
-var actors = []
+# Strict initiative. Every hero and every awake monster holds one place in
+# queue, sorted by "init". Entries are {"hero": slot} or {"foe": enemy}.
+var queue = []
+var turn_at = -1
+var current
+var had_turn = {}
 var acting
+var acted = false
 var wait = 0.
 var surprise = 0
 var failures = 0
 var grace = 0.
-var turn_count = 0
 var opener = ""
 var smoke = 1
 var retarget = -1
@@ -257,20 +263,31 @@ func select_target(e):
 			retarget = -1
 
 
+# Slot of the hero whose turn it is, or -1 during enemy turns and exploration.
+func active_hero():
+	return current.hero if current and current.has("hero") else -1
+
+
 func choice():
-	return engaged and not enemy_side and not done and motion <= 0
+	return engaged and not done and motion <= 0 and active_hero() >= 0
 
 
 func ready_for(i):
-	return choice() and hp[i] > 0 and not spent.has(i)
+	return choice() and active_hero() == i and hp[i] > 0
 
 
 func available(i):
 	return ready_for(i) and not channel.has(i)
 
 
+# Party-wide moves (turning, fleeing) spend the active hero's action.
 func has_turn():
-	return choice() and spent.is_empty()
+	return choice()
+
+
+func turn_error(i):
+	if engaged and choice() and active_hero() != i:
+		tell("%s’s turn" % HEROES[active_hero()])
 
 
 func known(e):
@@ -304,8 +321,12 @@ func observe(e):
 func reset_combat():
 	engaged = false
 	enemy_side = false
-	actors.clear()
+	queue.clear()
+	turn_at = -1
+	current = null
+	had_turn.clear()
 	acting = null
+	acted = false
 	spent.clear()
 	guarding.clear()
 	switched.clear()
@@ -337,8 +358,6 @@ func detect():
 		return
 	reset_combat()
 	engaged = true
-	round_no = 1
-	turn_count = 0
 	failures = 0
 	var foe = close[0]
 	var behind = foe.tile == tile - Cells.DIR[facing]
@@ -352,7 +371,6 @@ func detect():
 	edge -= 18 if foe.alert else 0
 	var ambush = combat_rng.randi_range(-50, 50) + edge - (26 if behind else 0) + (alert / 4 - 40)
 	surprise = 1 if ambush >= 44 else (-1 if ambush <= -44 else 0)
-	first_enemy = surprise < 0 or (surprise == 0 and combat_rng.randi_range(1, 100) > 52 + edge / 2)
 	for e in close:
 		e.awake = true
 		e.alert = true
@@ -360,16 +378,52 @@ func detect():
 	alert_nearby()
 	if not valid(target):
 		target = facing_target()
-	opener = (
-		("Ambush!" if surprise else "Contact")
-		+ ("   /   Enemy first" if first_enemy else "   /   Party first")
-	)
-	tell(opener)
+	var entries = []
+	for i in 4:
+		entries.append({"hero": i})
+	for e in enemies:
+		if e.hp > 0 and e.awake:
+			entries.append({"foe": e})
+	for entry in entries:
+		entry.init = initiative(entry)
+	entries.sort_custom(func(a, b): return a.init > b.init)
 	sound(280)
-	if first_enemy:
-		begin_enemies()
-	else:
-		begin_party()
+	arrange(entries)
+	if engaged:
+		opener = (
+			"Ambush!   /   Enemies lose round 1"
+			if surprise > 0
+			else (
+				"Ambushed!   /   Party loses round 1"
+				if surprise < 0
+				else "Contact   /   %s first" % entry_name(current)
+			)
+		)
+		tell(opener)
+
+
+func initiative(entry):
+	var base = (
+		QUICKNESS[entry.foe.kind] if entry.has("foe") else attributes(entry.hero)[1] / 4.
+	)
+	# The fraction only breaks ties.
+	return base + combat_rng.randi_range(1, 10) + combat_rng.randf() * .1
+
+
+func entry_name(entry):
+	if not entry:
+		return ""
+	return HEROES[entry.hero] if entry.has("hero") else NAMES[entry.foe.kind]
+
+
+# Start round one with a sorted initiative order. Tests use this to fix an order.
+func arrange(entries):
+	queue = entries
+	turn_at = -1
+	round_no = 1
+	spent.clear()
+	had_turn.clear()
+	next_turn()
 
 
 func alert_nearby():
@@ -382,62 +436,112 @@ func alert_nearby():
 			e.alert = true
 
 
-func begin_party():
+# Reinforcements roll initiative when they join. A newcomer that sorts ahead of
+# the current turn waits for the next round.
+func enlist():
+	for e in enemies:
+		if e.hp <= 0 or not e.awake:
+			continue
+		if queue.any(func(x): return x.has("foe") and is_same(x.foe, e)):
+			continue
+		var entry = {"foe": e}
+		entry.init = initiative(entry)
+		var at = 0
+		while at < queue.size() and queue[at].init >= entry.init:
+			at += 1
+		queue.insert(at, entry)
+		if at <= turn_at:
+			turn_at += 1
+
+
+func skips(entry):
+	if entry.has("hero"):
+		return hp[entry.hero] <= 0 or (round_no == 1 and surprise < 0)
+	return entry.foe.hp <= 0 or (round_no == 1 and surprise > 0)
+
+
+func new_round():
+	round_no += 1
+	surprise = 0
+	spent.clear()
+	queue = queue.filter(func(x): return x.has("hero") or x.foe.hp > 0)
+	turn_at = -1
+	alert_nearby()
+	enlist()
+	turn_at = 0
+
+
+func next_turn():
 	enemy_side = false
 	acting = null
-	turn_count += 1
-	round_no = turn_count
-	spent.clear()
-	switched.clear()
-	shield = 0
+	current = null
 	hud.selected = -1
-	for i in 4:
-		if turn_count > 1:
-			cooldown[i] = maxi(0, int(cooldown[i]) - 1)
-			cast_cd[identity(i)] = maxi(0, cast_cd[identity(i)] - 1)
-			var rate = (.084 + attributes(i)[2] * .001) * (1. - fatigue * .005)
-			energy[i] = minf(
-				max_energy(), energy[i] + max_energy() * (rate + (.24 if guarding.has(i) else 0.))
-			)
-	guarding.clear()
-	if not target:
+	if not engaged or done:
+		return
+	enlist()
+	for _n in queue.size() * 2 + 2:
+		turn_at += 1
+		if turn_at >= queue.size():
+			new_round()
+		var entry = queue[turn_at]
+		if skips(entry):
+			continue
+		current = entry
+		if entry.has("foe"):
+			begin_enemy(entry.foe)
+			return
+		begin_hero(entry.hero)
+		if done or not engaged:
+			return
+		if hp[entry.hero] > 0:
+			return
+		current = null
+
+
+func begin_hero(i):
+	if had_turn.has(i):
+		cooldown[i] = maxi(0, int(cooldown[i]) - 1)
+		cast_cd[identity(i)] = maxi(0, cast_cd[identity(i)] - 1)
+		var rate = (.084 + attributes(i)[2] * .001) * (1. - fatigue * .005)
+		energy[i] = minf(
+			max_energy(), energy[i] + max_energy() * (rate + (.24 if guarding.has(i) else 0.))
+		)
+	had_turn[i] = true
+	# Defend and Guard last until this hero acts again.
+	guarding.erase(i)
+	switched.erase(i)
+	if i == 0:
+		shield = 0
+	tick_venom(i, 4.)
+	if not valid(target):
 		target = facing_target()
 
 
-func begin_enemies():
+func begin_enemy(e):
 	enemy_side = true
-	if first_enemy:
-		round_no = turn_count + 1
-	hud.selected = -1
-	surprise = mini(0, surprise)
-	alert_nearby()
-	actors = enemies.filter(func(e): return e.hp > 0 and e.awake)
+	acting = e
+	acted = false
 	wait = .46
-	acting = null
-	for h in 4:
-		tick_venom(h, 4.)
 
 
 func spend(i):
 	spent[i] = true
-	if not order.any(ready_for):
-		begin_enemies()
+	next_turn()
 
 
+# Space: complete a pending cast, otherwise defend.
 func end_turn():
+	var i = active_hero()
 	if not choice():
 		return
-	for i in order:
-		if ready_for(i) and channel.has(i):
-			progress(i)
-			if not choice() or retarget == i:
-				return
-	for i in order:
-		if available(i):
-			defend(i)
+	if channel.has(i):
+		progress(i)
+	else:
+		defend(i)
 
 
 func defend(i):
+	turn_error(i)
 	if available(i):
 		guarding[i] = true
 		sound(280)
@@ -451,7 +555,8 @@ func move(step, turn):
 		if not turn:
 			return tell("Engaged   •   Flee to break contact")
 		if not has_turn():
-			return tell("Turning requires the whole party’s turn")
+			return tell("Turning uses a hero’s action")
+	var h = active_hero()
 	start_pos = eye()
 	start_angle = goal_angle
 	if turn:
@@ -466,7 +571,7 @@ func move(step, turn):
 		reveal()
 	motion = .23
 	if engaged:
-		begin_enemies()
+		spend(h)
 	else:
 		detect()
 
@@ -476,23 +581,28 @@ func swap(a, b):
 		return
 	var i = order[a]
 	var j = order[b]
+	var h = active_hero()
 	if engaged:
-		if not available(i) or not available(j) or min(energy[i], energy[j]) < 10:
-			return tell("Swap needs both actions and 10 stamina each")
+		# The active hero trades places with a partner, who keeps their own turn.
+		if not available(h) or h not in [i, j]:
+			return tell("Swap the active hero with a partner")
+		var partner = j if h == i else i
+		if hp[partner] <= 0 or channel.has(partner) or min(energy[i], energy[j]) < 10:
+			return tell("Swap needs a ready partner and 10 stamina each")
 		energy[i] -= 10
 		energy[j] -= 10
-		spent[i] = true
-		spend(j)
 	order[a] = j
 	order[b] = i
 	sound(280)
+	if engaged:
+		spend(h)
 
 
 func switch_set(i):
 	if hp[i] <= 0:
 		return
-	if engaged and (not choice() or switched.has(i) or channel.has(i)):
-		return tell("One free switch per turn • finish channeling first")
+	if engaged and (not ready_for(i) or switched.has(i) or channel.has(i)):
+		return tell("Switch free once on this hero’s turn • finish channeling first")
 	var id = identity(i)
 	alternate[id] = not alternate[id]
 	switched[i] = true
@@ -530,8 +640,9 @@ func odds():
 
 
 func flee(use_smoke = false):
+	var h = active_hero()
 	if not has_turn():
-		return tell("Flee before spending any actions")
+		return tell("Flee on a hero’s turn")
 	var chance = odds()
 	if not chance:
 		return tell("Surrounded   •   Clear an exit first")
@@ -542,7 +653,7 @@ func flee(use_smoke = false):
 	elif combat_rng.randi_range(1, 100) > chance:
 		failures += 1
 		tell("Escape failed   •   Next attempt %d%%" % odds())
-		begin_enemies()
+		spend(h)
 		return
 	var path = escape_path()
 	reset_combat()
@@ -628,6 +739,7 @@ func act(a, e = null):
 	var i = a % 4
 	if not engaged:
 		return tell("Make contact to attack")
+	turn_error(i)
 	if not ready_for(i):
 		return
 	if channel.has(i):
@@ -689,7 +801,7 @@ func heal(amount):
 
 
 func hit_roll(i, e, damage, low, offhand, a):
-	var accuracy = 94 + int((attributes(i)[1] - 35) / 3.) + (12 if surprise > 0 else 0)
+	var accuracy = 94 + int((attributes(i)[1] - 35) / 3.)
 	if low:
 		accuracy -= 35
 		damage = ceili(damage * .45)
@@ -699,7 +811,7 @@ func hit_roll(i, e, damage, low, offhand, a):
 	if combat_rng.randi_range(1, 100) > accuracy:
 		tell(HEROES[i] + "   •   Miss")
 		return
-	if combat_rng.randi_range(1, 100) <= (24 if surprise > 0 else (9 if dual(i) else 4)):
+	if combat_rng.randi_range(1, 100) <= (9 if dual(i) else 4):
 		damage = ceili(damage * 1.5)
 	if a == 6 or attack_type(a) == "Spell":
 		if e.kind == 2:
@@ -756,6 +868,7 @@ func cast_name(i):
 
 
 func study(i):
+	turn_error(i)
 	if available(i) and valid(target):
 		record(target, "traits", TRAITS[target.kind])
 		tell("Studied   •   " + TRAITS[target.kind])
@@ -765,6 +878,7 @@ func study(i):
 func start_cast(i):
 	if channel.has(i):
 		return cancel_cast(i)
+	turn_error(i)
 	if not available(i):
 		return
 	var amount = 24 if i < 2 else 28
@@ -881,7 +995,7 @@ func strike(e, heavy = false):
 		victims = [0]
 	for h in victims:
 		var damage = (38 if heavy else [17, 10, 11, 22][e.kind]) + (5 if dir else 0)
-		var accuracy = 94 + (12 if surprise < 0 else 0)
+		var accuracy = 94
 		if guarding.has(h):
 			accuracy -= 12
 			damage = maxi(1, ceili(damage * .65) - 3)
@@ -890,7 +1004,7 @@ func strike(e, heavy = false):
 		if combat_rng.randi_range(1, 100) > accuracy:
 			tell(HEROES[h] + " evaded")
 			continue
-		if combat_rng.randi_range(1, 100) <= (22 if surprise < 0 else 4):
+		if combat_rng.randi_range(1, 100) <= 4:
 			damage = ceili(damage * 1.5)
 		if shield and hp[0] > 0:
 			damage = ceili(damage * .4)
@@ -995,19 +1109,19 @@ func enemy_action(e):
 	strike(e)
 
 
+# Each monster acts alone on its own initiative.
 func run_enemies(dt):
 	if motion > 0:
 		return
 	wait -= dt * speed
 	if wait > 0:
 		return
-	if actors.is_empty():
-		surprise = 0
-		begin_party()
+	if not acted:
+		acted = true
+		enemy_action(acting)
+		wait = .55
 		return
-	acting = actors.pop_front()
-	enemy_action(acting)
-	wait = .65
+	next_turn()
 
 
 func roam(dt):

@@ -216,7 +216,7 @@ Each adventurer has 12 active equipment slots, separate from the three consumabl
 
 ### Weapon switching
 
-Each adventurer can equip two weapon sets, each with a main hand and an off hand. Only the active set supplies equipment bonuses and determines attack reach. Once per party turn, each adventurer can switch sets without spending an action. Changing the contents of either set or swapping other gear requires being outside combat.
+Each adventurer can equip two weapon sets, each with a main hand and an off hand. Only the active set supplies equipment bonuses and determines attack reach. Once on each of their own turns, an adventurer can switch sets without spending an action. Changing the contents of either set or swapping other gear requires being outside combat.
 
 ### Dual wielding
 
@@ -474,31 +474,31 @@ Magical aptitude affects both the chance of failure and its severity. A minor fa
 
 ## Combat
 
-### Hybrid party turns
+### Real-time exploration, initiative-order combat
 
 The party and monsters roam the dungeon in real time. Time passes and monsters keep moving even when the player stands still. Contact occurs when a hostile monster occupies a tile directly next to the party, whether the party or the monster closed the distance. Contact immediately starts turn-based combat in the same first-person view. Only contact starts combat. Neither side can attack or cast offensive spells during exploration. Once engaged, weapon and spell range determine which ranks can attack and which ranks they can target.
 
 Combat ends immediately when no hostile monster remains adjacent to the party. Real-time exploration resumes even if alerted reinforcements are approaching. If they reach the party afterward, contact starts a new encounter.
 
-A brief visual and audio cue signals contact. Combat starts automatically without an Engage / Flee prompt. The combat interface shows the enemies involved, threat directions, which side acts first, and the current chance of a successful Disengage. On the party’s turn, the player can act through the character cards or attempt to disengage.
+A brief visual and audio cue signals contact. Combat starts automatically without an Engage / Flee prompt. The combat interface shows the enemies involved, threat directions, the initiative order, and the current chance of a successful Disengage. On an adventurer’s turn, the player can act through that adventurer’s character card or attempt to disengage.
 
-Resolve surprise once at the start of each encounter with a contested roll. Approach direction, awareness, stealth, equipment noise, and whether the target is already alert all influence the outcome. If neither side surprises the other, each side rolls initiative using its combatants’ attributes. Awareness, stealth, and approaching from behind can grant initiative bonuses. The winning side acts first.
+Resolve surprise once at the start of each encounter with a contested roll. Approach direction, awareness, stealth, equipment noise, and whether the target is already alert all influence the outcome. Every combatant then rolls initiative once for the encounter. Adventurers add a random roll to a value derived from Dexterity. Monsters add the same roll to their species’ quickness. All adventurers and monsters share a single turn order, sorted from highest to lowest, which repeats every round.
 
-A successful ambush guarantees the ambushing side the first turn. Its attacks gain bonuses to accuracy and critical-hit chance for that turn only. The opposing side acts next, and the two sides alternate turns from then on.
+Every member of the surprised side loses their turn in the first round. The ambushing side acts in its normal initiative order. From the second round on, everyone acts in initiative order.
 
-During the party’s turn, the player chooses the order in which adventurers act. The enemy side takes its own turn.
+Turns are strictly individual. An adventurer can act only when their place in the order comes up, and monsters act one at a time in the same order. The interface shows the round’s order at the top of the screen.
 
-The party’s turn gives the player time to plan. This replaces tactical pause and its command queue.
+Each adventurer’s turn waits for the player, giving time to plan. This replaces tactical pause and its command queue.
 
 ### Actions per turn
 
-Each adventurer gets one action during the party’s turn. Attacking, casting a spell, using a special ability, defending, or using an item each spends that action. For example, an adventurer who drinks a potion cannot also attack that turn.
+Each adventurer gets one action on their own turn. Attacking, casting a spell, using a special ability, defending, or using an item each spends that action and passes the turn. For example, an adventurer who drinks a potion cannot also attack that turn.
 
-Each enemy gets one action on the enemy side’s turn, including fast creatures and bosses. Moving into attack range spends that action, so the enemy must wait until its next turn to attack.
+Each enemy gets one action on its own turn, including fast creatures and bosses. Moving into attack range spends that action, so the enemy must wait until its next turn to attack.
 
-The party’s turn ends automatically once all available actions are spent. Selecting **End Turn** automatically continues or completes each pending channeling action. Adventurers with unused, unreserved actions **Defend**, gaining the same benefits as if the player had selected Defend individually.
+Selecting **End Turn** completes the active adventurer’s pending channeling action. Otherwise the adventurer **Defends**, gaining the same benefits as if the player had selected Defend directly.
 
-**Defend** reduces incoming damage by a fixed percentage, increases armor, block chance, and evasion, and grants extra stamina recovery for the round. The same rule applies to every class.
+**Defend** reduces incoming damage by a fixed percentage, increases armor, block chance, and evasion, and grants extra stamina recovery. It lasts until that adventurer’s next turn. The same rule applies to every class.
 
 Weapons differ in damage, stamina cost, accuracy, critical chance, and special properties. There is no attack speed stat. Dual wielding, exceptional abilities, and special equipment can grant additional strikes within a single action.
 
@@ -568,7 +568,7 @@ Enemy type determines how a creature behaves in the dungeon. Some patrol routes,
 
 Each monster chooses among valid targets according to its intelligence and behavior. Attack direction, reach, and party formation determine which adventurers it can target. Adventurers can influence that choice with abilities such as Taunt or protect an ally with Guard.
 
-During combat, nearby monsters can become alerted by combat noise, calls for assistance, or line of sight. Alerted monsters can advance on enemy turns and join the encounter. Reinforcements receive the usual flanking and rear-attack bonuses without a new surprise or initiative roll. Unaware monsters remain frozen until alerted or until real-time exploration resumes.
+During combat, nearby monsters can become alerted by combat noise, calls for assistance, or line of sight. Alerted monsters can advance on enemy turns and join the encounter. Reinforcements receive the usual flanking and rear-attack bonuses without a new surprise roll. Each newcomer rolls its own initiative and joins the order. A newcomer that sorts ahead of the current turn waits until the next round. Unaware monsters remain frozen until alerted or until real-time exploration resumes.
 
 During combat, enemies approach until they can attack, then hold their position. They do not circle the party to flank it. Ambushers and reinforcements can still attack from the side or rear if they approach from those directions.
 
@@ -619,13 +619,13 @@ The party moves one grid square at a time and turns in 90-degree increments. Ste
 
 ### Movement during combat
 
-Once combat begins, the party is locked on its current tile. Before any adventurer acts, the party can turn 90 degrees left or right or turn 180 degrees to face behind it. Each choice consumes one full party turn. To flee, the party must attempt **Disengage**. Turning alone never breaks engagement.
+Once combat begins, the party is locked on its current tile. On any adventurer’s turn, the party can turn 90 degrees left or right or turn 180 degrees to face behind it. Turning spends the active adventurer’s action. Swapping positions also spends the active adventurer’s action and costs stamina from both adventurers. The partner keeps their own turn. To flee, the party must attempt **Disengage**. Turning alone never breaks engagement.
 
 ### Disengage
 
 Party attributes, enemy types, fatigue, and injuries determine the chance of escape. The party can disengage from both dungeon mini-bosses and area bosses, but the chance of success is significantly lower. Certain abilities and consumables improve the odds or guarantee escape.
 
-On failure, the party loses its entire turn and enemies act normally. Each failure improves the odds of subsequent attempts in the same encounter, including boss fights.
+Any adventurer can attempt Disengage on their turn. On failure, that adventurer’s action is spent and the initiative order continues. Each failure improves the odds of subsequent attempts in the same encounter, including boss fights.
 
 If enemies or obstacles block every escape route, Disengage is unavailable until a route opens. On success, the party retreats several tiles along the nearest clear route and real-time exploration resumes. For a brief period, enemies cannot re-engage the party. The player can use that time to regroup, continue exploring, or abandon the expedition.
 
@@ -646,7 +646,7 @@ The game procedurally generates the floors leading up to the mini-boss. The fina
 Keep puzzles simple. Examples include finding a key to unlock a door and activating a pressure plate to open a passage.
 
 ### Boss encounters
-Bosses take one action per enemy turn, including during phase changes. Each encounter can combine powerful abilities, multi-target attacks, passive effects, reinforcements, and distinct phases to challenge a party of four.
+Bosses take one action per turn, including during phase changes. Each encounter can combine powerful abilities, multi-target attacks, passive effects, reinforcements, and distinct phases to challenge a party of four.
 
 Each dungeon ends with a mini-boss whose unique abilities give the fight a distinct identity while keeping the mechanics straightforward.
 
@@ -670,13 +670,13 @@ Preserve the look of early 1990s dungeon crawlers while using a richer color pal
 
 The first-person 3D view fills most of the screen. A compact, ornate party panel in the lower right mirrors the party’s 2×2 formation. The minimap sits in the upper right. Each character card contains its own attack and skill buttons. The bottom center is reserved for contextual hints and feedback.
 
-During combat, a compact bar appears directly above the 2×2 character cards. It shows the round number and whose turn it is. Party controls include turning left or right, turning 180°, Flee with the current Disengage success chance, and End Turn. The bar disappears when real-time exploration resumes.
+During combat, a compact bar appears directly above the 2×2 character cards. It shows the round number and whose turn it is. A strip at the top of the screen lists the round’s initiative order. Party controls include turning left or right, turning 180°, Flee with the current Disengage success chance, and End Turn. The bar disappears when real-time exploration resumes.
 
 ### Character panel information
 
 Each adventurer’s panel shows a portrait, health, stamina and mana bars, weapon icons, cooldown indicators, and active status effects. Compact indicators show stress and fatigue. Hovering over an indicator reveals more detail.
 
-During the party’s turn, a subtle illuminated border marks adventurers who can act. Once an adventurer spends an action, the border fades and the action buttons dim. A distinct channeling indicator marks a reserved action. Portraits and health bars remain fully visible in every state.
+A subtle illuminated border marks the adventurer whose turn it is. Every other adventurer’s action buttons stay dim until their turn comes up. A distinct channeling indicator marks a reserved action. Portraits and health bars remain fully visible in every state.
 
 ### Combat feedback
 

@@ -18,18 +18,18 @@ Click the Tavern to recruit Ash for free. Click the Guild Hall to exchange Ash a
 
 ## Contact and turns
 
-Monsters patrol and pursue in real time, even if you stand still. A hostile creature on an adjacent cardinal tile starts combat. Initiative and surprise determine who opens. You can take as long as you like on your turn. When the last adjacent enemy falls, exploration resumes immediately. Watch for reinforcements.
+Monsters patrol and pursue in real time, even if you stand still. A hostile creature on an adjacent cardinal tile starts combat. Every hero and monster rolls initiative once, from Dexterity or the monster’s quickness plus a d10, and everyone acts one at a time in that order each round. The strip at the top of the screen shows the order. If either side is surprised, everyone on that side loses round one. Reinforcements roll when they join. You can take as long as you like on each hero’s turn. When the last adjacent enemy falls, exploration resumes immediately. Watch for reinforcements.
 
 ![Turn-based encounter in the Brine Cells](docs/combat.png)
 
-Pick a foe in the world, then click actions on illuminated character cards in any order. Each living adventurer has one action. Hover over buttons for costs and over enemies for known traits. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once per turn. Swapping positions requires both heroes’ actions and 10 stamina each.
+Pick a foe in the world or on the turn strip, then choose an action on the active hero’s illuminated card. That hero gets one action, then the turn passes. Hover over buttons for costs and over enemies for known traits. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once on each hero’s own turn. To swap positions, click the active hero’s portrait and a partner’s. The swap spends the active hero’s action and 10 stamina from each hero. The partner keeps their turn.
 
-- **Defend** reduces incoming damage and restores extra stamina. End Turn resolves pending casts and has all other unused adventurers defend. Spending every action ends the turn automatically.
-- **Guard** lets Brom intercept attacks. **Frost** can interrupt a preparing enemy. Check the chance on the skill before committing. Enemy windups conceal the exact move.
+- **Defend** reduces incoming damage and restores extra stamina until that hero’s next turn. End Turn completes the active hero’s pending cast, or otherwise has them defend.
+- **Guard** lets Brom intercept attacks until Brom’s next turn. **Frost** can interrupt a preparing enemy. Check the chance on the skill before committing. Enemy windups conceal the exact move.
 - **Crush, Volley, Flare, and Grace** use two actions across two turns. Complete or cancel them on the card. Cancelling or being interrupted costs resources but preserves charges. Volley hits the original tile and splashes into the four neighboring tiles, including the party if in range. Check the orange preview on the minimap. Flare and Grace each have three uses per rest.
 - **Study** records a trait. The bestiary also fills in automatically as you fight. Use the arrow keys to browse.
-- **Hazards** cost one action. Face an enemy standing on the floor trap or beneath the Weigh House gate and press F. To choose who operates it, first click their portrait.
-- **Turning and fleeing** require the entire party turn. Turn first or finish the round. To flee you need a clear route. Failed attempts improve your odds. One smoke charge per rest guarantees success with a clear path. A successful escape buys three seconds of protection. Press X again in exploration to return home.
+- **Hazards** cost the active hero’s action. Face an enemy standing on the floor trap or beneath the Weigh House gate and press F.
+- **Turning and fleeing** spend the active hero’s action. To flee you need a clear route. Failed attempts improve your odds. One smoke charge per rest guarantees success with a clear path. A successful escape buys three seconds of protection. Press X again in exploration to return home.
 - **Recovery** uses combat rounds for skills and stamina. Mana returns during exploration. Venom continues in real time. Victory clears cooldowns, refunds incomplete offensive casts, and completes pending heals. Escape preserves cooldowns for the next encounter.
 
 ## Controls
@@ -39,15 +39,15 @@ Pick a foe in the world, then click actions on illuminated character cards in an
 | WASD | Move or strafe during exploration |
 | Q / E / R | Turn left, right, or around |
 | Tab or click a foe | Select target |
-| 1–4 / Shift + 1–4 | Basic attack / skill by card number |
+| 1–4 / Shift + 1–4 | Active hero’s basic attack / skill by card number |
 | Ctrl + 1–4 / Alt + 1–4 | Switch weapon sets / defend |
-| Space | End Turn |
-| Click two portraits | Swap positions |
+| Space | End Turn: active hero defends or completes a cast |
+| Click two portraits | Swap positions. In combat one must be the active hero. |
 | V or speed button | Cycle enemy turn speed from 1× to 3× |
 | B / L | Bestiary / battle log |
 | H or Escape | Dungeon guide or close overlay |
 | F | Interact, use a combat hazard, climb or descend |
-| P | Use a draught on the most wounded conscious adventurer. In combat this requires their action. |
+| P | Use a draught on the most wounded conscious adventurer. In combat the active hero gives it and spends their action. |
 | M | Toggle map. Click explored tiles to toggle markers |
 | I | Party sheet. Select 1–4, then Enter outside combat to cycle relics |
 | X | Disengage in combat, retreat or extract during exploration |

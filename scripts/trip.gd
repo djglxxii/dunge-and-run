@@ -470,8 +470,10 @@ func drink():
 	for i in 4:
 		if hp[i] > 0 and hp[i] < HP[i] and (who < 0 or HP[i] - hp[i] > HP[who] - hp[who]):
 			who = i
-	if who >= 0 and engaged and not available(who):
-		return tell("Draught needs " + HEROES[who] + "’s action")
+	# In combat the active hero spends their action to give the draught.
+	var giver = active_hero()
+	if engaged and not available(giver):
+		return tell("A ready hero must give the draught")
 	if who < 0:
 		return tell("No wounds to mend")
 	potions -= 1
@@ -479,7 +481,7 @@ func drink():
 	sound(660)
 	tell("Draught   •   " + HEROES[who])
 	if engaged:
-		spend(who)
+		spend(giver)
 
 
 func roster():
@@ -754,15 +756,9 @@ func hazard_ready():
 func trigger_hazard():
 	if not choice() or not hazard_ready():
 		return tell("Face an occupied trap to trigger it")
-	var i = order[hud.selected] if hud.selected >= 0 else -1
-	if i < 0:
-		for h in order:
-			if available(h):
-				i = h
-				break
-	if i < 0 or not available(i):
-		return tell("Choose an available adventurer")
-	hud.selected = -1
+	var i = active_hero()
+	if not available(i):
+		return tell("Finish or cancel the cast first")
 	state.sprung = true
 	var tween = hazard.create_tween()
 	if depth == 1:

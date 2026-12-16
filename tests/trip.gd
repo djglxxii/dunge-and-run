@@ -27,31 +27,39 @@ func turn(d):
 		advance(.27)
 
 
+# Wait for a hero's turn in the current encounter.
+func party_turn():
+	for i in 400:
+		if g.choice() or not g.engaged or g.home:
+			return
+		advance(.1)
+
+
+# Simple autopilot: each hero takes one action on their own turn.
 func fight():
-	for i in 300:
+	for i in 2000:
 		if not g.engaged or g.home:
 			return
 		if g.choice():
+			var h = g.active_hero()
 			var foe = g.facing_target()
 			if not foe:
 				var next = g.enemies.filter(g.adjacent)[0]
 				g.move(0, posmod(Layout.DIR.find(next.tile - g.tile) - g.facing, 4))
 			else:
 				g.target = foe
-				for h in [3, 2, 1, 0]:
-					if not g.engaged or g.enemy_side:
-						break
-					if h == 3 and g.wounded() >= 0 and g.hp[g.wounded()] < g.HP[g.wounded()] - 20:
-						g.act(7, g.target)
-					if h == 0 and foe.kind == 3 and foe.wind:
-						g.act(4, g.target)
-					if h == 1 or (h == 2 and foe.wind):
-						g.act(h + 4, g.target)
-					if g.available(h):
-						g.act(h, g.target)
-				if g.choice():
+				var hurt = g.wounded()
+				if h == 3 and hurt >= 0 and g.hp[hurt] < g.HP[hurt] - 20:
+					g.act(7, g.target)
+				if g.active_hero() == h and h == 0 and foe.kind == 3 and foe.wind:
+					g.act(4, g.target)
+				if g.active_hero() == h and (h == 1 or (h == 2 and foe.wind)):
+					g.act(h + 4, g.target)
+				if g.active_hero() == h and g.available(h):
+					g.act(h, g.target)
+				if g.engaged and g.active_hero() == h:
 					g.end_turn()
-		advance(.35)
+		advance(.2)
 	verify(false, "Combat ended")
 
 
@@ -104,12 +112,14 @@ func _initialize():
 	g.combat_rng.seed = 42
 	advance(3)
 	verify(g.engaged, "Contact without player movement")
+	party_turn()
+	var operator = g.active_hero()
 	g.interact()
 	var trap_hp = g.target.hp
 	g.interact()
 	verify(
-		g.state.sprung and g.spent.size() == 1 and trap_hp == 68 and g.target.hp == trap_hp,
-		"Floor trap spends one action and fires once"
+		g.state.sprung and g.active_hero() != operator and trap_hp == 68 and g.target.hp == trap_hp,
+		"Floor trap spends the active hero’s action and fires once"
 	)
 	g.act(2, g.target)
 	advance(.4)
@@ -217,11 +227,13 @@ func _initialize():
 		advance(.3)
 	advance(2)
 	verify(g.engaged, "Approach for wipe test")
-	for wave in 12:
+	for wave in 2000:
 		if g.home:
 			break
-		g.end_turn()
-		advance(5)
+		if g.choice():
+			g.end_turn()
+		else:
+			advance(.25)
 	verify(g.home and g.hp.max() == 0, "Defeated party returns to town")
 	g.gold = 0
 	g.rest()
@@ -229,8 +241,12 @@ func _initialize():
 	g.build()
 	g.enter(1, g.START, 0)
 	advance(4)
+	party_turn()
+	operator = g.active_hero()
 	g.interact()
-	verify(g.state.sprung and g.spent.size() == 1, "Portcullis spends an action on floor two")
+	verify(
+		g.state.sprung and g.active_hero() != operator, "Portcullis spends an action on floor two"
+	)
 	for name in ["auto", "quick"]:
 		DirAccess.remove_absolute(g.slot_path + "." + name)
 	g.free()
