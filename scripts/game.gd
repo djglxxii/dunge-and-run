@@ -96,6 +96,8 @@ var grace = 0.
 var opener = ""
 var smoke = 1
 var retarget = -1
+# "mend" or "grace" while the active healer is choosing an ally.
+var ally_pick = ""
 
 var combat_rng = RandomNumberGenerator.new()
 
@@ -332,6 +334,7 @@ func reset_combat():
 	switched.clear()
 	channel.clear()
 	retarget = -1
+	ally_pick = ""
 	shield = 0
 	surprise = 0
 	hud.selected = -1
@@ -475,6 +478,7 @@ func next_turn():
 	enemy_side = false
 	acting = null
 	current = null
+	ally_pick = ""
 	hud.selected = -1
 	if not engaged or done:
 		return
@@ -735,8 +739,11 @@ func wounded():
 	return h
 
 
-func act(a, e = null):
+func act(a, e = null, ally = -1):
 	var i = a % 4
+	if a == 7 and ally < 0 and ally_pick == "mend":
+		ally_pick = ""
+		return tell("Mend cancelled")
 	if not engaged:
 		return tell("Make contact to attack")
 	turn_error(i)
@@ -755,6 +762,12 @@ func act(a, e = null):
 	var low = (mana[i] if magic else energy[i]) < cost(a)
 	if low and a >= 4:
 		return tell("Insufficient " + ("mana" if magic else "stamina"))
+	if a == 7:
+		if ally < 0:
+			ally_pick = "mend"
+			return tell("Mend   •   Choose an ally")
+		if ally_error(ally, true):
+			return tell(ally_error(ally, true))
 	pay(i, cost(a), magic)
 	if a >= 4:
 		cooldown[i] = RECOVERY[i]
@@ -766,7 +779,7 @@ func act(a, e = null):
 			tell("Brom guards the party")
 			sound(280)
 		7:
-			heal(35)
+			heal(35, ally)
 		_:
 			var damage = (
 				(
@@ -792,12 +805,40 @@ func act(a, e = null):
 		spend(i)
 
 
-func heal(amount):
-	var h = wounded()
+# Heal the chosen ally. A missing or fallen choice falls back to the most wounded.
+func heal(amount, h = -1, title = "Mend"):
+	if h < 0 or hp[h] <= 0:
+		h = wounded()
 	if h >= 0:
 		hp[h] = mini(HP[h], hp[h] + amount)
-		tell("Mend   •   " + HEROES[h])
+		tell(title + "   •   " + HEROES[h])
 	sound(660)
+
+
+func ally_error(h, instant):
+	if h < 0 or h > 3 or hp[h] <= 0:
+		return "Healing cannot revive the fallen"
+	if instant and hp[h] >= HP[h]:
+		return HEROES[h] + " is unhurt"
+	return ""
+
+
+# Resolve the pending ally choice for Mend or Grace.
+func pick_ally(h):
+	var kind = ally_pick
+	if not kind or not ready_for(active_hero()):
+		return
+	var reason = ally_error(h, kind == "mend")
+	if reason:
+		return tell(reason)
+	ally_pick = ""
+	if kind == "mend":
+		act(7, null, h)
+	elif channel.has(3):
+		channel[3].ally = h
+		progress(3)
+	else:
+		start_cast(3, h)
 
 
 func hit_roll(i, e, damage, low, offhand, a):
@@ -849,7 +890,7 @@ func damage_enemy(e, damage, i, kind, area = false):
 func victory():
 	for i in channel.keys():
 		if i == 3:
-			heal(60)
+			heal(60, channel[i].ally, "Grace")
 			charges[i] -= 1
 		elif i < 2:
 			energy[i] = minf(max_energy(), energy[i] + channel[i].cost)
@@ -875,9 +916,12 @@ func study(i):
 		spend(i)
 
 
-func start_cast(i):
+func start_cast(i, ally = -1):
 	if channel.has(i):
 		return cancel_cast(i)
+	if i == 3 and ally < 0 and ally_pick == "grace":
+		ally_pick = ""
+		return tell("Grace cancelled")
 	turn_error(i)
 	if not available(i):
 		return
@@ -890,7 +934,15 @@ func start_cast(i):
 		return tell("Need resources, a charge and a ready skill")
 	if i != 3 and reach_error(6 if i == 2 else i, target):
 		return tell("Face a target within reach")
-	channel[i] = {"target": target, "cost": amount, "tile": target.tile if target else tile}
+	if i == 3:
+		if ally < 0:
+			ally_pick = "grace"
+			return tell("Grace   •   Choose an ally")
+		if ally_error(ally, false):
+			return tell(ally_error(ally, false))
+	channel[i] = {
+		"target": target, "cost": amount, "tile": target.tile if target else tile, "ally": ally
+	}
 	pay(i, amount, i >= 2)
 	if expedition:
 		practice(i, target, 7 if i == 3 else i)
@@ -901,6 +953,7 @@ func cancel_cast(i):
 	if ready_for(i) and channel.has(i):
 		channel.erase(i)
 		retarget = -1
+		ally_pick = ""
 		tell("Cancelled   •   Action available")
 
 
@@ -932,9 +985,13 @@ func progress(i):
 		return
 	var e = channel[i].target
 	var center = channel[i].tile
+	var ally = channel[i].ally
 	if i in [0, 2] and reach_error(6 if i == 2 else i, e):
 		retarget = i
 		return tell("Choose a new target or cancel")
+	if i == 3 and hp[ally] <= 0:
+		ally_pick = "grace"
+		return tell("Grace target fell   •   Choose another ally or cancel")
 	channel.erase(i)
 	retarget = -1
 	if i >= 2:
@@ -945,7 +1002,7 @@ func progress(i):
 	elif i == 1:
 		volley(center)
 	elif i == 3:
-		heal(60)
+		heal(60, ally, "Grace")
 	else:
 		if e.kind == 1:
 			record(e, "traits", TRAITS[1])
@@ -1245,6 +1302,9 @@ func _input(event):
 	var k = event.keycode
 	if not expedition and menus(k):
 		return
+	if ally_pick and k == KEY_ESCAPE:
+		ally_pick = ""
+		return tell("Heal cancelled")
 	if k in [KEY_H, KEY_F1, KEY_ESCAPE]:
 		help = not help
 		return
@@ -1276,7 +1336,9 @@ func _input(event):
 		if k == [KEY_W, KEY_D, KEY_S, KEY_A][i]:
 			move(i, 0)
 		if k == KEY_1 + i:
-			if event.ctrl_pressed:
+			if ally_pick and not (event.ctrl_pressed or event.alt_pressed or event.shift_pressed):
+				pick_ally(i)
+			elif event.ctrl_pressed:
 				switch_set(i)
 			elif event.alt_pressed:
 				defend(i)

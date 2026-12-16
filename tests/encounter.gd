@@ -146,6 +146,7 @@ func _initialize():
 	g.hp[3] = 8
 	until_hero(3)
 	g.start_cast(3)
+	g.pick_ally(3)
 	g.damage_enemy(g.enemies[0], 999, 0, "Melee")
 	g.damage_enemy(g.enemies[1], 999, 1, "Melee")
 	check(
@@ -289,6 +290,59 @@ func _initialize():
 	g.select_target(g.enemies[1])
 	g.progress(2)
 	check(g.enemies[1].hp == 16 and g.charges[2] == 2, "Retargeted Flare respects fire resistance")
+
+	fresh([3, 0, 1, 2])
+	g.hp[0] = 50
+	g.hp[1] = 20
+	g.act(7)
+	check(
+		g.ally_pick == "mend" and g.active_hero() == 3 and g.mana[3] == 100,
+		"Mend waits for an ally choice"
+	)
+	g.act(7)
+	check(g.ally_pick == "" and g.active_hero() == 3, "Pressing Mend again cancels the choice")
+	g.act(7)
+	g.pick_ally(2)
+	g.hp[3] = 0
+	g.pick_ally(3)
+	g.hp[3] = 68
+	check(
+		g.ally_pick == "mend" and g.hp[2] == 52 and g.active_hero() == 3,
+		"Mend refuses unhurt and fallen allies"
+	)
+	g.pick_ally(0)
+	check(
+		g.hp[0] == 85 and g.hp[1] == 20 and g.mana[3] == 84 and g.active_hero() == 0,
+		"Mend heals the chosen ally, not the most wounded"
+	)
+
+	fresh([3, 0, 1, 2])
+	g.start_cast(3)
+	check(g.ally_pick == "grace" and not g.channel.has(3), "Grace waits for an ally choice")
+	g.pick_ally(0)
+	check(
+		g.channel.has(3) and g.channel[3].ally == 0 and g.mana[3] == 72 and g.active_hero() == 0,
+		"Grace can reserve a heal for an unhurt ally"
+	)
+	until_hero(3)
+	g.hp[0] = 30
+	g.hp[1] = 10
+	g.progress(3)
+	check(g.hp[0] == 90 and g.hp[1] == 10 and g.charges[3] == 2, "Grace heals its chosen ally")
+
+	fresh([3, 0, 1, 2])
+	g.start_cast(3)
+	g.pick_ally(1)
+	until_hero(3)
+	g.hp[1] = 0
+	g.hp[0] = 40
+	g.end_turn()
+	check(
+		g.ally_pick == "grace" and g.channel.has(3) and g.active_hero() == 3,
+		"Grace asks again when its ally falls"
+	)
+	g.pick_ally(0)
+	check(g.hp[0] == 100 and not g.channel.has(3), "Grace completes on the new ally")
 
 	var outcomes = {}
 	for attempt in 24:

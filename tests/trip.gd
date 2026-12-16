@@ -51,6 +51,7 @@ func fight():
 				var hurt = g.wounded()
 				if h == 3 and hurt >= 0 and g.hp[hurt] < g.HP[hurt] - 20:
 					g.act(7, g.target)
+					g.pick_ally(hurt)
 				if g.active_hero() == h and h == 0 and foe.kind == 3 and foe.wind:
 					g.act(4, g.target)
 				if g.active_hero() == h and (h == 1 or (h == 2 and foe.wind)):

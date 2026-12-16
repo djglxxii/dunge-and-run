@@ -411,7 +411,7 @@ Food and drink are optional consumables that can restore resources or grant temp
 
 Each combat round, adventurers automatically recover a percentage of their maximum stamina. Attributes modify the recovery rate, fatigue reduces it, and Defend grants a bonus. During exploration, stamina gradually regenerates in real time, whether the party moves or stands still. Victory and Disengage both leave adventurers with their remaining stamina. Mana regenerates automatically only outside combat. Health requires healing and does not regenerate on its own.
 
-Accumulated injuries lower the maximum health an adventurer can recover until the Infirmary treats those injuries. Spells and consumables can restore health only up to this reduced limit.
+Accumulated injuries lower the maximum health an adventurer can recover until the Infirmary treats those injuries. Spells and consumables can restore health only up to this reduced limit. Single-target healing spells let the player choose which conscious ally receives the heal. Area heals affect every ally in range without a choice. A channeled heal keeps its chosen ally; if that ally falls first, the player chooses again or cancels.
 
 ### Stress and resolve
 

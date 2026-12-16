@@ -45,12 +45,23 @@ func _initialize():
 		await process_frame
 		click(Vector2(1046 + 445, 587 - 34))
 	assert(g.enemy_side and g.guarding.size() == 3)
+	entries = []
+	for h in [3, 0, 1, 2]:
+		entries.append({"hero": h, "init": 40 - entries.size()})
+	g.arrange(entries)
+	g.hp[0] = 50
+	await process_frame
+	click(Vector2(1046 + 269 + 173, 587 + 148 + 116))
+	assert(g.ally_pick == "mend")
+	await process_frame
+	click(Vector2(1046 + 200, 587 + 40))
+	assert(g.hp[0] == 85 and g.ally_pick == "" and g.active_hero() == 0)
 	for i in 4:
 		await process_frame
 	g.page = "Bestiary"
 	for i in 4:
 		await process_frame
-	print("PASS 3D targeting, turn-gated card clicks, weapon switching, End Turn and bestiary")
+	print("PASS Targeting, turn-gated cards, Mend ally choice, weapon sets, End Turn and bestiary")
 	g.free()
 	await create_timer(.7).timeout
 	quit()

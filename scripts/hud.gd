@@ -273,7 +273,7 @@ func party():
 				Rect2(p + Vector2(70, 99), Vector2(111, 34)),
 				"Complete",
 				["act", i],
-				"Complete " + g.cast_name(i),
+				"Complete " + g.cast_name(i) + (" on " + g.HEROES[g.channel[i].ally] if i == 3 else ""),
 				g.ready_for(i),
 				color
 			)
@@ -320,7 +320,7 @@ func party():
 					cast_box,
 					"%d rd" % delay if delay else g.cast_name(i) + " " + str(g.charges[i]),
 					["cast", i],
-					"2 turns   •   28 MP   •   " + ("86 fire damage" if i == 2 else "Heal 60"),
+					"2 turns   •   28 MP   •   " + ("86 fire damage" if i == 2 else "Heal 60 on a chosen ally"),
 					ready and g.charges[i] > 0 and delay <= 0,
 					Color("debaff")
 				)
@@ -355,6 +355,15 @@ func party():
 					focus_action = i
 					if i == 1 and g.valid(g.target):
 						aim_tile = g.target.tile
+		if g.channel.has(3) and g.channel[3].ally == i:
+			draw_rect(Rect2(p + Vector2(90, 30), Vector2(167, 19)), Color("debaff"), false, 2)
+		if g.ally_pick and g.ally_error(i, g.ally_pick == "mend") == "":
+			draw_rect(r.grow(-1), Color.GREEN_YELLOW, false, 3)
+			button(
+				r,
+				["ally", i],
+				"%s %s   •   %d / %d HP" % [g.ally_pick.capitalize(), g.HEROES[i], g.hp[i], g.HP[i]]
+			)
 		if g.hurt[i] > 0:
 			draw_rect(r, RED, false, 4)
 
@@ -500,6 +509,8 @@ func _draw():
 		text = tip
 	if g.retarget >= 0:
 		text = "Choose another target and complete, or cancel"
+	if g.ally_pick and not tip:
+		text = "%s   •   Click an ally or press 1–4   •   Esc cancels" % g.ally_pick.capitalize()
 	var at = (size.x - 545) * .5
 	label(text, at, size.y - 38, 18, PAPER, true)
 	action_focus = focus_action
@@ -597,8 +608,12 @@ func _gui_input(event):
 				g.start_cast(cmd[1])
 			"act":
 				g.act(cmd[1], g.target)
+			"ally":
+				g.pick_ally(cmd[1])
 			"slot":
-				if selected < 0:
+				if g.ally_pick:
+					g.pick_ally(g.order[cmd[1]])
+				elif selected < 0:
 					selected = cmd[1]
 				else:
 					g.swap(selected, cmd[1])
@@ -616,7 +631,10 @@ func action_tip(a):
 			text += "   •   Low stamina: reduced accuracy and damage"
 		return text
 	var text = [
-		"Intercept attacks until Brom’s next turn", "Power strike", "Frost strike", "Heal 35"
+		"Intercept attacks until Brom’s next turn",
+		"Power strike",
+		"Frost strike",
+		"Heal 35 on a chosen ally"
 	][i]
 	if a == 6 and g.target and g.target.wind:
 		text += "    Interrupt %d%%" % g.interrupt_odds(i, g.target)
