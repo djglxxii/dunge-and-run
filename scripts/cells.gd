@@ -189,23 +189,24 @@ func _ready():
 		decorate()
 	else:
 		bell_chamber()
-	for row in 3:
+	for row in 4:
 		frames.append([])
 		for col in 3:
-			var texture = AtlasTexture.new()
-			texture.atlas = SHEET
-			var edges = [0, 418, 739, 1024]
-			texture.region = Rect2(col * 512, edges[row], 512, edges[row + 1] - edges[row])
-			frames[row].append(texture)
+			frames[row].append(portrait(row, col))
 
-	var sheet = preload("res://assets/gaoler.png")
-	var frame_width = sheet.get_width() / 3
-	frames.append([])
-	for i in 3:
-		var t = AtlasTexture.new()
-		t.atlas = sheet
-		t.region = Rect2(frame_width * i, 0, frame_width, sheet.get_height())
-		frames[3].append(t)
+
+static func portrait(row, col = 0):
+	var texture = AtlasTexture.new()
+	if row == 3:
+		var sheet = preload("res://assets/gaoler.png")
+		var frame_width = sheet.get_width() / 3
+		texture.atlas = sheet
+		texture.region = Rect2(frame_width * col, 0, frame_width, sheet.get_height())
+	else:
+		var edges = [0, 418, 739, 1024]
+		texture.atlas = SHEET
+		texture.region = Rect2(col * 512, edges[row], 512, edges[row + 1] - edges[row])
+	return texture
 
 
 func bell_chamber():

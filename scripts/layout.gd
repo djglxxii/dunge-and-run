@@ -58,8 +58,7 @@ static func make(run_seed, depth):
 		"seen": {},
 		"unlocked": false,
 		"key": false,
-		"secret": false,
-		"call": 8.0
+		"secret": false
 	}
 	if depth == 2:
 		f.plan = VAULT.duplicate()

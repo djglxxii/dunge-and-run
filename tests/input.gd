@@ -15,30 +15,29 @@ func click(p):
 func _initialize():
 	await process_frame
 	var g = load("res://scripts/game.gd").new()
+	g.combat_rng.seed = 42
 	root.add_child(g)
-	for i in 4:
+	for i in 6:
 		await process_frame
-	click(Vector2(43, 850))
-	assert(g.paused)
+	assert(g.choice())
 	click(g.hud.screen(g.enemies[1].sprite.position))
 	assert(g.target == g.enemies[1])
 	click(Vector2(860, 845))
-	assert(g.queue.is_empty())  # Former shortcut bar must be inert.
-	for hero in 4:
-		var pos = Vector2(1110 + hero % 2 * 236, 640 + hero / 2 * 121)
-		click(pos + Vector2(135, 90))
-		assert(g.queue[hero][0] == hero)
-		click(pos + Vector2(194, 90))
-		assert(g.queue[hero][0] == hero + 4)
-	g.queue.clear()
-	click(Vector2(1304, 851))
-	assert(g.queue[2][0] == 6)
-	click(Vector2(1250, 723))
-	assert(g.queue[0][0] == 0)
-	click(Vector2(43, 850))
-	assert(not g.paused and g.calling < 0)
-	for i in 10:
+	assert(g.spent.is_empty())
+	click(Vector2(1046 + 100, 587 + 148 + 115))
+	assert(g.spent.has(2))
+	click(Vector2(1046 + 100, 587 + 148 + 115))
+	assert(g.spent.size() == 1)
+	click(Vector2(1046 + 34, 587 + 115))
+	assert(g.weapon(0) == "Bow")
+	click(Vector2(1046 + 445, 587 - 34))
+	assert(g.enemy_side and g.guarding.size() == 3)
+	for i in 4:
 		await process_frame
-	print("PASS mouse input and tactical pause")
+	g.page = "Bestiary"
+	for i in 4:
+		await process_frame
+	print("PASS 3D targeting, card clicks, weapon switching, End Turn and bestiary")
+	g.free()
 	await create_timer(.7).timeout
 	quit()

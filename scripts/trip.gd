@@ -37,6 +37,18 @@ const FIELDS = [
 	"day",
 	"report"
 ]
+const TURN_FIELDS = [
+	"cast_cd",
+	"smoke",
+	"mana",
+	"venom",
+	"reserve_cd",
+	"reserve_venom",
+	"alternate",
+	"charges",
+	"journal",
+	"speed"
+]
 const CLASSES = ["Warrior", "Rogue", "Mage", "Cleric", "Ranger"]
 const BASE_HP = [100, 76, 52, 68, 74]
 const STATS = [
@@ -67,7 +79,10 @@ var bag = []
 var hired = false
 var reserve_hp = 74
 var reserve_energy = 100.
-var fatigue = 0
+var reserve_cd = 0
+var reserve_venom = 0.
+var hazard
+var trigger_tile
 var day = 1
 var report = "Choose a service or depart for the Brine Cells."
 var dialog = ""
@@ -100,11 +115,25 @@ func build():
 func stash():
 	if home or state.is_empty():
 		return
-	state.call = calling
+	state.escape_time = grace
 	state.live = []
 	for e in enemies:
 		var data = {}
-		for k in ["tile", "kind", "hp", "max", "timer", "step", "awake", "exposed", "reward"]:
+		for k in [
+			"tile",
+			"kind",
+			"hp",
+			"max",
+			"dir",
+			"phase",
+			"called",
+			"alert",
+			"turns",
+			"step",
+			"awake",
+			"exposed",
+			"reward"
+		]:
 			data[k] = e[k]
 		state.live.append(data)
 
@@ -117,12 +146,13 @@ func dispose():
 	enemies.clear()
 	caller = null
 	target = null
-	queue.clear()
+	reset_combat()
+	page = ""
+	grace = 0.
 	hud.selected = -1
 	hud.hits.clear()
 	start_pos = null
 	motion = 0.
-	paused = false
 	help = false
 	full_map = false
 	sheet = false
@@ -148,7 +178,8 @@ func enter(d, p, orientation):
 	cells.cam.rotation.y = goal_angle
 	seen = state.seen
 	reveal()
-	calling = state.call
+	grace = state.get("escape_time", 0.)
+	setup_hazard()
 	if state.has("live"):
 		for data in state.live:
 			spawn(data.kind, data.tile, data.max, 0.)
@@ -164,12 +195,9 @@ func enter(d, p, orientation):
 		if e.kind == 1:
 			caller = e
 			bell_light = cells.light_at(e.pos, Cells.AMBER, 1, 2.8)
-		if e.hp > 0 and e.awake:
-			engaged = true
-	if not caller:
-		calling = -1
 	cycle()
 	tell(TITLES[d] + "   •   " + objective())
+	detect()
 
 
 func depart():
@@ -182,12 +210,12 @@ func depart():
 		return
 	var pos = floors[depth].get("retry", START)
 	enter(depth, pos, floors[depth].get("direction", 0))
-	if engaged:
-		paused = true
 	save_trip("auto")
 
 
 func leave(defeat = false):
+	if engaged and not defeat:
+		return tell("Disengage before leaving")
 	state.retry = tile
 	state.direction = facing
 	stash()
@@ -202,24 +230,28 @@ func leave(defeat = false):
 		wear = min(100, wear + (38 if defeat else 7))
 		if defeat:
 			result = "Party fallen   •   Recover at the Inn"
-		elif engaged:
-			if hp.max() > 0 and randf() < .5:
-				var injured = order.filter(func(i): return hp[i] > 0).pick_random()
-				hp[injured] = max(0, hp[injured] - 10)
-				fallen(injured)
-				result = "Combat escape   •   " + HEROES[injured] + " injured"
 	day += 1
 	report = result
 	dispose()
 	home = true
 	shield = 0.
-	cooldown.fill(0.)
+	if defeat:
+		cooldown.fill(0)
+		cast_cd.fill(0)
 	if hired:
 		reserve_energy = 100.
 	save_trip("auto")
 
 
 func rest():
+	smoke = 1
+	mana.fill(100.)
+	cooldown.fill(0)
+	cast_cd.fill(0)
+	charges = [0, 0, 3, 3]
+	venom.fill(0.)
+	reserve_cd = 0
+	reserve_venom = 0.
 	hp = HP.duplicate()
 	energy.fill(100.)
 	for c in careers:
@@ -318,6 +350,8 @@ func reveal():
 func hint():
 	var p = tile + Cells.DIR[facing]
 	var kind = state.marks.get(p, "")
+	if state.marks.get(tile) == "chest":
+		return "F   Open chest"
 	if kind == "secret" and not state.secret:
 		return "F   Inspect loose masonry"
 	if kind == "door":
@@ -332,7 +366,11 @@ func hint():
 
 
 func interact():
-	if paused or motion > 0:
+	if engaged:
+		return trigger_hazard()
+	if state.marks.get(tile) == "chest":
+		return collect(tile)
+	if motion > 0:
 		return
 	var p = tile + Cells.DIR[facing]
 	var kind = state.marks.get(p, "")
@@ -407,7 +445,8 @@ func move(step, turn):
 	var old = tile
 	super(step, turn)
 	if old != tile:
-		collect(tile)
+		if not engaged or state.marks.get(tile) in ["key", "plate"]:
+			collect(tile)
 		if not state.has("steps"):
 			state.steps = 0
 		state.steps += 1
@@ -417,12 +456,11 @@ func move(step, turn):
 
 func tick(dt):
 	super(dt)
-	if engaged and not enemies.any(func(e): return e.awake and e.hp > 0):
-		engaged = false
-	for i in 4:
-		energy[i] = min(energy[i], 100. - fatigue * .4)
 	if done:
 		leave(true)
+		return
+	for i in 4:
+		energy[i] = min(energy[i], 100. - fatigue * .4)
 
 
 func drink():
@@ -432,12 +470,16 @@ func drink():
 	for i in 4:
 		if hp[i] > 0 and hp[i] < HP[i] and (who < 0 or HP[i] - hp[i] > HP[who] - hp[who]):
 			who = i
+	if who >= 0 and engaged and not available(who):
+		return tell("Draught needs " + HEROES[who] + "’s action")
 	if who < 0:
 		return tell("No wounds to mend")
 	potions -= 1
 	hp[who] = min(HP[who], hp[who] + 40)
 	sound(660)
 	tell("Draught   •   " + HEROES[who])
+	if engaged:
+		spend(who)
 
 
 func roster():
@@ -496,6 +538,12 @@ func service(cmd):
 			var prev = energy[1]
 			energy[1] = reserve_energy
 			reserve_energy = prev
+			var cd = cooldown[1]
+			cooldown[1] = reserve_cd
+			reserve_cd = cd
+			var poison = venom[1]
+			venom[1] = reserve_venom
+			reserve_venom = poison
 			report = HEROES[1] + " deployed"
 		"repair":
 			if wear == 0:
@@ -532,8 +580,8 @@ func save_trip(slot):
 	if engaged and slot != "auto":
 		return tell("Cannot save during combat")
 	stash()
-	var data = {"version": 2}
-	for key in FIELDS:
+	var data = {"version": 3}
+	for key in FIELDS + TURN_FIELDS:
 		data[key] = get(key)
 	var path = slot_path + "." + slot
 	var file = FileAccess.open(path + ".tmp", FileAccess.WRITE)
@@ -554,24 +602,42 @@ func load_trip(slot):
 	if not file:
 		return tell("No save in this slot")
 	var data = file.get_var(false)
-	if not data is Dictionary or data.get("version") != 2 or not data.has_all(FIELDS):
+	if (
+		not data is Dictionary
+		or data.get("version") not in [2, 3]
+		or not data.has_all(FIELDS)
+		or (data.version == 3 and not data.has_all(TURN_FIELDS))
+	):
 		return tell("Invalid save")
 	dispose()
-	for key in FIELDS:
-		set(key, data[key])
+	for key in FIELDS + TURN_FIELDS:
+		if data.has(key):
+			set(key, data[key])
+	if data.version == 2:
+		smoke = 1
+		reserve_cd = 0
+		reserve_venom = 0.
+		cooldown.fill(0)
+		cast_cd.fill(0)
+		mana = [100., 100., energy[2], energy[3]]
+		venom.fill(0.)
+		alternate.fill(false)
+		charges = [0, 0, 3, 3]
+		journal.clear()
+		for floor_data in floors:
+			for foe in floor_data.get("live", []):
+				foe.exposed = 0
 	roster()
 	cleared = won
 	if not home:
 		enter(depth, tile, facing)
-		if engaged:
-			paused = true
 	tell("Game restored")
 
 
 func _process(dt):
 	if home:
 		notice -= dt
-	if not home and not dialog and not full_map and not sheet and not paused and not help:
+	if not home and not dialog and not full_map and not sheet and not page and not help:
 		tick(min(dt, .1))
 	hud.queue_redraw()
 
@@ -599,12 +665,17 @@ func _input(ev):
 		if k == KEY_ENTER and not engaged:
 			cycle_item()
 		return
+	if page:
+		menus(k)
+		return
 	if k == KEY_I and not full_map and not help:
 		sheet = true
 		return
 	if full_map:
 		if k in [KEY_M, KEY_ESCAPE]:
 			full_map = false
+		return
+	if not help and menus(k):
 		return
 	if k == KEY_F9:
 		return load_trip("quick")
@@ -616,6 +687,8 @@ func _input(ev):
 		return
 	if not help:
 		if k == KEY_X:
+			if engaged:
+				return flee()
 			if won:
 				leave()
 			else:
@@ -625,9 +698,85 @@ func _input(ev):
 			full_map = true
 		if k == KEY_F:
 			interact()
-		if k == KEY_P and not paused:
+		if k == KEY_P:
 			drink()
 	super(ev)
+
+
+func attributes(i):
+	return stats(identity(i))
+
+
+func training(i):
+	return mini(24, careers[identity(i)].practice / 2)
+
+
+func zone():
+	return TITLES[depth]
+
+
+func on_retreat_step(p):
+	if state.marks.get(p) in ["plate", "key"]:
+		collect(p)
+
+
+func setup_hazard():
+	trigger_tile = Vector2i(7, 12 if depth < 2 else 7)
+	hazard = cells.anchor(cells.world(trigger_tile))
+	if state.get("sprung", false):
+		return
+	if depth == 1:
+		cells.arch(hazard.position)
+		for n in range(-4, 5):
+			cells.block(hazard, Vector3(n * .34, 3.36, 0), Vector3(.09, 1.5, .1), 4)
+	else:
+		var iron = cells.materials[4].duplicate()
+		iron.albedo_color = Color("653829")
+		var ember = cells.materials[5].duplicate()
+		ember.emission_energy_multiplier = .64
+		for n in range(-2, 3):
+			var bar = cells.block(hazard, Vector3(0, .045, n * .35), Vector3(2.2, .06, .13), 4)
+			bar.material_override = iron
+			for x in [-.94, .94]:
+				var mark = cells.block(hazard, Vector3(x, .08, n * .35), Vector3(.13, .02, .09), 5)
+				mark.material_override = ember
+	cells.light_at(hazard.position + Vector3.UP * .35, Color("ff6a28"), 2., 2.1)
+
+
+func hazard_ready():
+	return (
+		not state.get("sprung", false)
+		and occupied(trigger_tile)
+		and tile + Cells.DIR[facing] == trigger_tile
+	)
+
+
+func trigger_hazard():
+	if not choice() or not hazard_ready():
+		return tell("Face an occupied trap to trigger it")
+	var i = order[hud.selected] if hud.selected >= 0 else -1
+	if i < 0:
+		for h in order:
+			if available(h):
+				i = h
+				break
+	if i < 0 or not available(i):
+		return tell("Choose an available adventurer")
+	hud.selected = -1
+	state.sprung = true
+	var tween = hazard.create_tween()
+	if depth == 1:
+		tween.tween_property(hazard, "position:y", -1.9, .14)
+		tween.tween_property(hazard, "position:y", 0., .55)
+	else:
+		tween.tween_property(hazard, "position:y", .85, .11)
+		tween.tween_property(hazard, "position:y", -.2, .35)
+	sound(92)
+	for e in enemies:
+		if e.tile == trigger_tile and e.hp > 0:
+			damage_enemy(e, 42, i, "Trap")
+	if engaged:
+		spend(i)
 
 
 func identity(i):

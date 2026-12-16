@@ -14,31 +14,43 @@ func verify(ok, what):
 
 func advance(s):
 	for i in ceili(s * 30.):
-		if not g.home and not g.paused:
+		if not g.home:
 			g.tick(1. / 30.)
 
 
 func turn(d):
-	while g.facing != d:
+	for step in 30:
+		fight()
+		if g.home or g.facing == d:
+			return
 		g.move(0, 1)
 		advance(.27)
 
 
 func fight():
-	for i in 200:
+	for i in 300:
 		if not g.engaged or g.home:
 			return
-		if not g.can_see(g.target):
-			g.move(0, 1)
-		else:
-			for h in 4:
-				if g.cooldown[h] <= 0 and g.engaged:
-					var skill = (
-						(h == 0 and g.target.kind == 3 and g.target.timer < 1.6)
-						or h == 1
-						or (h == 2 and g.target.kind == 1)
-					)
-					g.act(h + 4 if skill else h, g.target)
+		if g.choice():
+			var foe = g.facing_target()
+			if not foe:
+				var next = g.enemies.filter(g.adjacent)[0]
+				g.move(0, posmod(Layout.DIR.find(next.tile - g.tile) - g.facing, 4))
+			else:
+				g.target = foe
+				for h in [3, 2, 1, 0]:
+					if not g.engaged or g.enemy_side:
+						break
+					if h == 3 and g.wounded() >= 0 and g.hp[g.wounded()] < g.HP[g.wounded()] - 20:
+						g.act(7, g.target)
+					if h == 0 and foe.kind == 3 and foe.wind:
+						g.act(4, g.target)
+					if h == 1 or (h == 2 and foe.wind):
+						g.act(h + 4, g.target)
+					if g.available(h):
+						g.act(h, g.target)
+				if g.choice():
+					g.end_turn()
 		advance(.35)
 	verify(false, "Combat ended")
 
@@ -80,6 +92,7 @@ func _initialize():
 	root.add_child(g)
 	g.set_process(false)
 	g.saving = true
+	g.combat_rng.seed = 42
 	g.world_seed = (
 		int(OS.get_environment("BRINE_TEST_SEED"))
 		if OS.has_environment("BRINE_TEST_SEED")
@@ -88,9 +101,31 @@ func _initialize():
 	g.depart()
 	verify(g.depth == 0 and not g.home, "Enter generated first floor")
 	var first = g.state.plan.duplicate()
+	g.combat_rng.seed = 42
+	advance(3)
+	verify(g.engaged, "Contact without player movement")
+	g.interact()
+	var trap_hp = g.target.hp
+	g.interact()
+	verify(
+		g.state.sprung and g.spent.size() == 1 and trap_hp == 68 and g.target.hp == trap_hp,
+		"Floor trap spends one action and fires once"
+	)
 	g.act(2, g.target)
 	advance(.4)
 	var remaining = g.enemies[0].hp
+	g.end_turn()
+	advance(5)
+
+	g.flee(true)
+	verify(not g.engaged and g.grace > 0, "Disengage before retreat")
+	g.save_trip("quick")
+	g.journal.clear()
+	g.load_trip("quick")
+	verify(
+		g.journal.has(0) and g.state.sprung and g.smoke == 0 and g.grace > 0,
+		"Hazard, smoke, escape and bestiary survive reload"
+	)
 	g.leave()
 	g.service("recruit")
 	g.service("swap")
@@ -98,7 +133,7 @@ func _initialize():
 	g.depart()
 	verify(
 		(
-			g.paused
+			not g.engaged
 			and g.enemies[0].hp == remaining
 			and remaining < 110
 			and g.ranger
@@ -106,17 +141,22 @@ func _initialize():
 		),
 		"Retreat, recruit, supply and resume"
 	)
-	g.pause_game()
+	advance(10)
 	fight()
+	for attempt in 6:
+		if g.paid.has("0/0"):
+			break
+		advance(5)
+		fight()
+	verify(g.paid.has("0/0"), "Original guard defeated before reset")
 	var initial = g.xp
 	g.leave()
 	g.rest()
 	g.depart()
 	verify(g.state.plan != first and g.enemies[0].hp == 110, "Rest regenerates floor")
-	g.act(2, g.target)
-	advance(.5)
+	advance(4)
 	fight()
-	verify(g.xp == initial, "Repeated kill grants no XP")
+	verify(g.xp == initial and g.enemies[0].hp == 0, "Repeated kill grants no XP")
 	for d in 2:
 		var item = g.state.marks.find_key("key" if d == 0 else "plate")
 		verify(walk(item), "Reach puzzle item")
@@ -175,13 +215,24 @@ func _initialize():
 	for i in 5:
 		g.move(0, 0)
 		advance(.3)
+	advance(2)
 	verify(g.engaged, "Approach for wipe test")
-	advance(60)
+	for wave in 12:
+		if g.home:
+			break
+		g.end_turn()
+		advance(5)
 	verify(g.home and g.hp.max() == 0, "Defeated party returns to town")
 	g.gold = 0
 	g.rest()
 	verify(g.hp.min() > 0 and not g.floors, "Recover at zero gold")
+	g.build()
+	g.enter(1, g.START, 0)
+	advance(4)
+	g.interact()
+	verify(g.state.sprung and g.spent.size() == 1, "Portcullis spends an action on floor two")
 	for name in ["auto", "quick"]:
 		DirAccess.remove_absolute(g.slot_path + "." + name)
+	g.free()
 	await create_timer(.8).timeout
 	quit(fails)

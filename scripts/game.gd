@@ -6,8 +6,6 @@ var HEROES = ["Brom", "Vera", "Orrin", "Nia"]
 const NAMES = ["Crustguard", "Wickling", "Salt Skitter", "Salt Gaoler"]
 var HP = [100, 76, 52, 68]
 var ACT = ["Axe", "Slash", "Bolt", "Smite", "Intercept", "Lunge", "Frost", "Mend"]
-const COST = [8, 6, 4, 3, 18, 18, 15, 16]
-const DELAY = [1.4, .96, 1.5, 1.4, 3.5, 2.8, 3.4, 3.0]
 var cells
 var expedition = false
 var ranger = false
@@ -20,17 +18,18 @@ var facing = 0
 var order = [0, 1, 2, 3]
 var hp = HP.duplicate()
 var energy = [100., 100., 100., 100.]
-var cooldown = [0., 0., 0., 0.]
+var cooldown = [0, 0, 0, 0]
+var cast_cd = [0, 0, 0, 0, 0]
 var hurt = [0., 0., 0., 0.]
-var queue = {}
+
 var enemies = []
 var target
 var seen = {}
 var engaged = false
-var paused = false
+
 var help = false
 var done = ""
-var calling = 8.0
+
 var shield = 0.0
 var message = ""
 var notice = 0.
@@ -47,6 +46,52 @@ var audio = []
 var audio_i = 0
 var flash = 0.
 var bell_light
+
+# Hero slots are stable when the formation changes. Roster-specific progress
+# uses identity() so Vera and Ash never share gear, skill or cooldowns.
+const WEAPONS = [
+	["Axe", "Bow"], ["Daggers", "Sling"], ["Bolt", "Staff"], ["Smite", "Mace"], ["Bow", "Knives"]
+]
+const POWER = [[24, 15], [16, 14], [18, 21], [14, 22], [20, 15]]
+const COST = [[22, 13], [9, 10], [8, 15], [7, 17], [13, 8]]
+const SKILL_COST = [18, 20, 15, 16]
+const RECOVERY = [2, 2, 2, 2]
+const TRAITS = ["Resists physical", "Resists fire", "Weak to magic", "Armored until exposed"]
+const LORE = [
+	"Drowned sentries still standing watch.",
+	"A bell bearer that calls the drowned.",
+	"Fast scavengers drawn to open wounds.",
+	"The last keeper of the submerged prison."
+]
+var fatigue = 0
+var mana = [100., 100., 100., 100.]
+var alternate = [false, false, false, false, false]
+var journal = {}
+var history = []
+var page = ""
+var entry = 0
+var speed = 1
+var spent = {}
+var switched = {}
+var guarding = {}
+var channel = {}
+var charges = [0, 0, 3, 3]
+var venom = [0., 0., 0., 0.]
+var round_no = 0
+var enemy_side = false
+var first_enemy = false
+var actors = []
+var acting
+var wait = 0.
+var surprise = 0
+var failures = 0
+var grace = 0.
+var turn_count = 0
+var opener = ""
+var smoke = 1
+var retarget = -1
+
+var combat_rng = RandomNumberGenerator.new()
 
 
 func _ready():
@@ -85,11 +130,6 @@ func _ready():
 		sounds[freq] = wave
 
 
-func _notification(what):
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and engaged and not done:
-		paused = true
-
-
 func sound(f):
 	var a = audio[audio_i % audio.size()]
 	audio_i += 1
@@ -121,11 +161,16 @@ func spawn(kind, p, life, x):
 			"max": life,
 			"sprite": sprite,
 			"pos": sprite.position,
-			"timer": 2.9 + kind * .2,
+			"wind": 0,
+			"phase": false,
+			"called": false,
+			"dir": 2,
+			"alert": false,
+			"turns": 0,
 			"hit": 0.,
 			"strike": 0.,
 			"step": 1.3,
-			"awake": not expedition,
+			"awake": false,
 			"exposed": 0.,
 			"reward": -1
 		}
@@ -133,6 +178,8 @@ func spawn(kind, p, life, x):
 
 
 func tell(s):
+	if engaged:
+		log_event(s)
 	message = s
 	notice = 2.6
 
@@ -155,9 +202,9 @@ func can_see(e):
 
 
 func cycle():
-	var choices = enemies.filter(can_see)
+	var choices = enemies.filter(valid)
 	if choices.size():
-		target = choices[(choices.find(target) + 1) % choices.size()]
+		select_target(choices[(choices.find(target) + 1) % choices.size()])
 
 
 func occupied(p):
@@ -167,9 +214,244 @@ func occupied(p):
 	return false
 
 
-func move(step, turn):
-	if motion > 0 or paused:
+func identity(i):
+	return i
+
+
+func attributes(i):
+	return [40, 40, 40, 40, 40, 40, 40]
+
+
+func training(_i):
+	return 0
+
+
+func weapon(i):
+	return WEAPONS[identity(i)][int(alternate[identity(i)])]
+
+
+func max_energy():
+	return 100. - fatigue * .4
+
+
+func adjacent(e):
+	return e.hp > 0 and e.tile - tile in Cells.DIR
+
+
+func valid(e):
+	return e and e.hp > 0 and can_see(e) and (not engaged or e.awake)
+
+
+func facing_target():
+	for e in enemies:
+		if adjacent(e) and e.tile == tile + Cells.DIR[facing]:
+			return e
+	return null
+
+
+func select_target(e):
+	if e and e.hp > 0:
+		target = e
+		if retarget >= 0 and not reach_error(6 if retarget == 2 else retarget, e):
+			channel[retarget].target = e
+			retarget = -1
+
+
+func choice():
+	return engaged and not enemy_side and not done and motion <= 0
+
+
+func ready_for(i):
+	return choice() and hp[i] > 0 and not spent.has(i)
+
+
+func available(i):
+	return ready_for(i) and not channel.has(i)
+
+
+func has_turn():
+	return choice() and spent.is_empty()
+
+
+func known(e):
+	if not journal.has(e.kind):
+		journal[e.kind] = {
+			"kills": 0, "max": e.max, "skills": [], "traits": [], "drops": [], "zones": []
+		}
+	return journal[e.kind]
+
+
+func record(e, field, value):
+	var list = known(e)[field]
+	if not list.has(value):
+		list.append(value)
+
+
+func log_event(s):
+	history.append(s)
+	if history.size() > 30:
+		history.pop_front()
+
+
+func zone():
+	return "Bell chamber"
+
+
+func observe(e):
+	record(e, "zones", zone())
+
+
+func reset_combat():
+	engaged = false
+	enemy_side = false
+	actors.clear()
+	acting = null
+	spent.clear()
+	guarding.clear()
+	switched.clear()
+	channel.clear()
+	retarget = -1
+	shield = 0
+	surprise = 0
+	hud.selected = -1
+	for e in enemies:
+		e.wind = 0
+		e.exposed = 0
+
+
+func line_clear(a, b):
+	if a.x != b.x and a.y != b.y:
+		return false
+	while a != b:
+		a += (b - a).sign()
+		if not cells.walkable(a):
+			return false
+	return true
+
+
+func detect():
+	if engaged or grace > 0 or done:
 		return
+	var close = enemies.filter(adjacent)
+	if close.is_empty():
+		return
+	reset_combat()
+	engaged = true
+	round_no = 1
+	turn_count = 0
+	failures = 0
+	var foe = close[0]
+	var behind = foe.tile == tile - Cells.DIR[facing]
+	var stealth = 0
+	var alert = 0
+	for i in 4:
+		if hp[i] > 0:
+			stealth += (attributes(i)[1] - (9 if weapon(i) in ["Axe", "Mace"] else 2))
+			alert += attributes(i)[4]
+	var edge = stealth / 4 - 37 + (18 if tile == foe.tile - Cells.DIR[foe.dir] else 0)
+	edge -= 18 if foe.alert else 0
+	var ambush = combat_rng.randi_range(-50, 50) + edge - (26 if behind else 0) + (alert / 4 - 40)
+	surprise = 1 if ambush >= 44 else (-1 if ambush <= -44 else 0)
+	first_enemy = surprise < 0 or (surprise == 0 and combat_rng.randi_range(1, 100) > 52 + edge / 2)
+	for e in close:
+		e.awake = true
+		e.alert = true
+		observe(e)
+	alert_nearby()
+	if not valid(target):
+		target = facing_target()
+	opener = (
+		("Ambush!" if surprise else "Contact")
+		+ ("   /   Enemy first" if first_enemy else "   /   Party first")
+	)
+	tell(opener)
+	sound(280)
+	if first_enemy:
+		begin_enemies()
+	else:
+		begin_party()
+
+
+func alert_nearby():
+	for e in enemies:
+		if e.hp <= 0:
+			continue
+		var dist = e.tile.distance_to(tile)
+		if dist <= 2.1 or (dist <= 5 and line_clear(e.tile, tile)):
+			e.awake = true
+			e.alert = true
+
+
+func begin_party():
+	enemy_side = false
+	acting = null
+	turn_count += 1
+	round_no = turn_count
+	spent.clear()
+	switched.clear()
+	shield = 0
+	hud.selected = -1
+	for i in 4:
+		if turn_count > 1:
+			cooldown[i] = maxi(0, int(cooldown[i]) - 1)
+			cast_cd[identity(i)] = maxi(0, cast_cd[identity(i)] - 1)
+			var rate = (.084 + attributes(i)[2] * .001) * (1. - fatigue * .005)
+			energy[i] = minf(
+				max_energy(), energy[i] + max_energy() * (rate + (.24 if guarding.has(i) else 0.))
+			)
+	guarding.clear()
+	if not target:
+		target = facing_target()
+
+
+func begin_enemies():
+	enemy_side = true
+	if first_enemy:
+		round_no = turn_count + 1
+	hud.selected = -1
+	surprise = mini(0, surprise)
+	alert_nearby()
+	actors = enemies.filter(func(e): return e.hp > 0 and e.awake)
+	wait = .46
+	acting = null
+	for h in 4:
+		tick_venom(h, 4.)
+
+
+func spend(i):
+	spent[i] = true
+	if not order.any(ready_for):
+		begin_enemies()
+
+
+func end_turn():
+	if not choice():
+		return
+	for i in order:
+		if ready_for(i) and channel.has(i):
+			progress(i)
+			if not choice() or retarget == i:
+				return
+	for i in order:
+		if available(i):
+			defend(i)
+
+
+func defend(i):
+	if available(i):
+		guarding[i] = true
+		sound(280)
+		spend(i)
+
+
+func move(step, turn):
+	if motion > 0 or done:
+		return
+	if engaged:
+		if not turn:
+			return tell("Engaged   •   Flee to break contact")
+		if not has_turn():
+			return tell("Turning requires the whole party’s turn")
 	start_pos = eye()
 	start_angle = goal_angle
 	if turn:
@@ -177,178 +459,385 @@ func move(step, turn):
 		goal_angle -= turn * PI / 2
 	else:
 		var dest = tile + Cells.DIR[(facing + step) % 4]
-		if engaged and (energy[0] < 4 or energy[1] < 4):
-			tell("Recover stamina before moving")
-			return
 		if not cells.walkable(dest) or occupied(dest):
-			tell("Passage blocked")
-			return
-		if engaged:
-			for e in enemies:
-				if e.hp > 0 and e.tile.distance_to(tile) <= 1 and e.tile.distance_to(dest) > 1:
-					strike(e, true)
-			for i in [0, 1]:
-				energy[i] = max(0, energy[i] - 4)
+			return tell("Passage blocked")
 		tile = dest
 		sound(92)
 		reveal()
 	motion = .23
-	if not can_see(target):
-		cycle()
+	if engaged:
+		begin_enemies()
+	else:
+		detect()
 
 
 func swap(a, b):
-	if a == b or paused:
+	if a == b:
 		return
 	var i = order[a]
 	var j = order[b]
 	if engaged:
-		if cooldown[i] > 0 or cooldown[j] > 0:
-			return tell("Wait for both to be ready")
-		for h in [i, j]:
-			cooldown[h] = 1.1
-			if h < 2:
-				energy[h] = max(0, energy[h] - 10)
+		if not available(i) or not available(j) or min(energy[i], energy[j]) < 10:
+			return tell("Swap needs both actions and 10 stamina each")
+		energy[i] -= 10
+		energy[j] -= 10
+		spent[i] = true
+		spend(j)
 	order[a] = j
 	order[b] = i
 	sound(280)
 
 
-func pause_game():
-	paused = not paused
-	if not paused:
-		var cmds = queue.values()
-		queue.clear()
-		for cmd in cmds:
-			act(cmd[0], cmd[1])
+func switch_set(i):
+	if hp[i] <= 0:
+		return
+	if engaged and (not choice() or switched.has(i) or channel.has(i)):
+		return tell("One free switch per turn • finish channeling first")
+	var id = identity(i)
+	alternate[id] = not alternate[id]
+	switched[i] = true
+	sound(280)
+	tell(HEROES[i] + "   /   " + weapon(i))
 
 
-# Reach belongs to the chosen action, including the unarmed fallback.
+func escape_path():
+	# Prefer a clear retreat behind the party. Never cross a monster or wall.
+	var path = []
+	var p = tile
+	for n in 3:
+		for offset in [2, 1, 3, 0]:
+			var dest = p + Cells.DIR[(facing + offset) % 4]
+			if dest != tile and not path.has(dest) and cells.walkable(dest) and not occupied(dest):
+				path.append(dest)
+				p = dest
+				break
+		if path.size() <= n:
+			break
+	return path
+
+
+func odds():
+	if escape_path().is_empty():
+		return 0
+	var score = 28 + failures * 17 - int(fatigue * .3)
+	for i in 4:
+		score += (
+			int(attributes(i)[1] / 4.) - (12 if hp[i] <= 0 else (5 if hp[i] < HP[i] * .4 else 0))
+		)
+	for e in enemies.filter(adjacent):
+		score -= [2, 0, 6, 34][e.kind]
+	return clampi(score, 5, 100)
+
+
+func flee(use_smoke = false):
+	if not has_turn():
+		return tell("Flee before spending any actions")
+	var chance = odds()
+	if not chance:
+		return tell("Surrounded   •   Clear an exit first")
+	if use_smoke:
+		if smoke <= 0:
+			return tell("No smoke left")
+		smoke -= 1
+	elif combat_rng.randi_range(1, 100) > chance:
+		failures += 1
+		tell("Escape failed   •   Next attempt %d%%" % odds())
+		begin_enemies()
+		return
+	var path = escape_path()
+	reset_combat()
+	grace = 3.
+	for p in path:
+		tile = p
+		reveal()
+		on_retreat_step(p)
+	start_pos = null
+	cells.cam.position = eye()
+	cells.cam.rotation.y = goal_angle
+	tell("Escaped   •   3 seconds to regroup")
+	sound(660)
+
+
+func on_retreat_step(_p):
+	pass
+
+
 func attack_type(a):
 	if a in [4, 7]:
 		return "Support"
-	if a in [2, 3, 6]:
+	if a == 6:
 		return "Spell"
-	if wear >= 100 and a < 2:
-		return "Fist"
-	if ranger and a in [1, 5]:
-		return "Ranged"
+	match weapon(a % 4):
+		"Bow", "Sling":
+			return "Ranged"
+		"Bolt", "Smite":
+			return "Spell"
 	return "Melee"
 
 
-func reach_error(a, enemy):
-	if wear >= 100 and a in [4, 5]:
-		return "Gear exhausted • repair at the Blacksmith"
-	if attack_type(a) in ["Melee", "Fist"]:
+func reach_error(a, e):
+	if a in [4, 7]:
+		return ""
+	if not valid(e):
+		return "Face a living target"
+	if attack_type(a) == "Melee":
 		if order.find(a % 4) > 1:
-			return "Rear row • use a ranged attack or move forward"
-		if enemy and enemy.tile != tile + Cells.DIR[facing]:
-			return "Melee needs an adjacent foe directly ahead"
+			return "Rear row   •   Switch to a ranged set"
+		if e.tile != tile + Cells.DIR[facing]:
+			return "Melee needs a foe directly ahead"
+		if (
+			e.kind == 1
+			and enemies.any(func(f): return f.hp > 0 and f.kind == 0 and f.tile == e.tile)
+		):
+			return "The Crustguard protects this rank"
 	return ""
 
 
-func act(a, enemy = null):
+func dual(i):
+	return weapon(i) in ["Knives", "Daggers"]
+
+
+func cost(a):
+	if a >= 4:
+		return SKILL_COST[a - 4]
+	return COST[identity(a)][int(alternate[identity(a)])] * (2 if dual(a) else 1)
+
+
+func interrupt_odds(i, e):
+	return clampi(
+		65 + training(i) + int((attributes(i)[3] - 40) * .6) - [8, 0, 3, 32][e.kind], 10, 95
+	)
+
+
+func pay(i, amount, magic):
+	if magic:
+		mana[i] -= amount
+	else:
+		energy[i] = maxf(0, energy[i] - amount)
+
+
+func wounded():
+	var h = -1
+	for i in 4:
+		if hp[i] > 0 and hp[i] < HP[i] and (h < 0 or hp[i] * HP[h] < hp[h] * HP[i]):
+			h = i
+	return h
+
+
+func act(a, e = null):
 	var i = a % 4
-	if done or (cleared and not expedition) or hp[i] <= 0:
+	if not engaged:
+		return tell("Make contact to attack")
+	if not ready_for(i):
 		return
-	var reason = reach_error(a, enemy)
+	if channel.has(i):
+		return progress(i)
+	var reason = reach_error(a, e)
 	if reason:
 		return tell(reason)
-	if paused:
-		queue[i] = [a, enemy]
-		return
-	if cooldown[i] > 0:
-		return tell(HEROES[i] + " is recovering")
-	if energy[i] < COST[a]:
-		return tell("Need more " + ("stamina" if i < 2 else "mana"))
-	if a == 4:
-		shield = 4.0
-		tell("Brom guards the party")
-		sound(280)
-	elif a == 7:
-		var h = -1
-		for j in 4:
-			if hp[j] > 0 and hp[j] < HP[j] and (h < 0 or hp[j] * HP[h] < hp[h] * HP[j]):
-				h = j
-		if h < 0:
-			return tell("No wounds to mend")
-		hp[h] = min(HP[h], hp[h] + 35)
-		tell("Mend  •  " + HEROES[h])
-		sound(660)
-	else:
-		if not can_see(enemy):
-			return tell("Turn toward a target")
-		var damage = [21, 15, 17, 12, 0, 35, 26, 0][a]
-		damage += attack_bonus(i)
-		if wear >= 100 and i < 2:
-			damage = 4  # Unarmed fallback
-		if enemy.kind == 3:
-			damage = damage * 2 if enemy.exposed > 0 else ceili(damage * .6)
-		enemy.awake = true
-		if a == 6 and enemy.kind == 1 and calling > 0:
-			calling = -1
-			tell("Bell silenced  •  No reinforcements")
-		if a == 6:
-			enemy.timer += 2.0
-		enemy.hp = max(0, enemy.hp - damage)
-		enemy.hit = .16
-		notes.append([enemy.sprite.position, damage, .7, i, attack_type(a)])
-		sound([164, 280, 440, 660][i])
-		if enemy.hp == 0:
-			enemy.sprite.hide()
-			if enemy.kind == 1:
-				calling = -1
-			cycle()
-			if expedition:
-				on_kill(enemy)
-			elif not enemies.any(func(e): return e.hp > 0):
-				cleared = true
-				engaged = false
-				tell("Chamber secured  •  Find the chest beyond the arch")
-				sound(880)
-	energy[i] -= COST[a]
-	cooldown[i] = DELAY[a]
+	if a >= 4 and cooldown[i] > 0:
+		return tell("Skill recovering")
+	if a == 7 and wounded() < 0:
+		return tell("No wounds to mend")
+	var magic = a >= 6
+	var low = (mana[i] if magic else energy[i]) < cost(a)
+	if low and a >= 4:
+		return tell("Insufficient " + ("mana" if magic else "stamina"))
+	pay(i, cost(a), magic)
+	if a >= 4:
+		cooldown[i] = RECOVERY[i]
 	if expedition:
-		practice(i, enemy, a)
-	if not expedition and not cleared:
-		engaged = true
-	elif expedition:
-		engaged = enemies.any(func(e): return e.awake and e.hp > 0)
+		practice(i, e, a)
+	match a:
+		4:
+			shield = 1
+			tell("Brom guards the party")
+			sound(280)
+		7:
+			heal(35)
+		_:
+			var damage = (
+				(
+					POWER[identity(i)][int(alternate[identity(i)])]
+					if a < 4
+					else (35 if a == 5 else 26)
+				)
+				+ attack_bonus(i)
+			)
+			damage = maxi(1, ceili(damage * (1. - wear * .002)))
+			if a == 6 and e.wind:
+				if combat_rng.randi_range(1, 100) <= interrupt_odds(i, e):
+					e.wind = 0
+					e.called = true
+					e.exposed = 1
+					tell("Frost   •   Interrupted")
+				else:
+					tell("Interrupt resisted")
+			hit_roll(i, e, damage, low, false, a)
+			if a < 4 and dual(i) and e.hp > 0:
+				hit_roll(i, e, damage, low, true, a)
+	if engaged:
+		spend(i)
 
 
-func strike(e, reaction = false):
-	var d = e.tile - tile
-	var dir = posmod(Cells.DIR.find(d) - facing, 4)
-	var slots = [[0, 1], [1, 3], [2, 3], [0, 2]][dir]
-	var choices = []
-	for s in slots:
-		if hp[order[s]] > 0:
-			choices.append(order[s])
-	if choices.is_empty():
-		choices = order.filter(func(i): return hp[i] > 0)
-	if choices.is_empty():
+func heal(amount):
+	var h = wounded()
+	if h >= 0:
+		hp[h] = mini(HP[h], hp[h] + amount)
+		tell("Mend   •   " + HEROES[h])
+	sound(660)
+
+
+func hit_roll(i, e, damage, low, offhand, a):
+	var accuracy = 94 + int((attributes(i)[1] - 35) / 3.) + (12 if surprise > 0 else 0)
+	if low:
+		accuracy -= 35
+		damage = ceili(damage * .45)
+	if offhand:
+		accuracy -= maxi(0, 24 - training(i))
+		damage = ceili(damage * minf(.95, .52 + training(i) * .02))
+	if combat_rng.randi_range(1, 100) > accuracy:
+		tell(HEROES[i] + "   •   Miss")
 		return
-	var h = choices.pick_random()
-	var damage = [17, 9, 8, 38][e.kind] + (4 if dir else 0)
-	if reaction:
-		damage = ceili(damage * .65)
-	if shield > 0 and hp[0] > 0:
-		h = 0
-		damage = ceili(damage * .32)
-	damage = reduce_damage(h, damage)
-	hp[h] = max(0, hp[h] - damage)
-	if hp[h] == 0:
-		fallen(h)
-	hurt[h] = .35
-	flash = .2
-	e.strike = .31
-	sound(92)
-	if reaction:
-		tell("Opportunity attack  •  " + HEROES[h])
-	elif dir:
-		tell(["", "Attack from right", "Attack from behind", "Attack from left"][dir])
-	if hp.max() == 0:
-		done = "Party fallen"
+	if combat_rng.randi_range(1, 100) <= (24 if surprise > 0 else (9 if dual(i) else 4)):
+		damage = ceili(damage * 1.5)
+	if a == 6 or attack_type(a) == "Spell":
+		if e.kind == 2:
+			damage = ceili(damage * 1.4)
+			record(e, "traits", TRAITS[2])
+	elif e.kind == 0:
+		damage = ceili(damage * .83)
+		record(e, "traits", TRAITS[0])
+	damage_enemy(e, damage, i, attack_type(a))
+
+
+func damage_enemy(e, damage, i, kind, area = false):
+	if e.kind == 3:
+		damage = damage * 2 if e.exposed > 0 else ceili(damage * .6)
+		record(e, "traits", TRAITS[3])
+	log_event("%s   •   %s   −%d HP" % [HEROES[i], NAMES[e.kind], damage])
+	e.hp = maxi(0, e.hp - damage)
+	e.hit = .16
+	notes.append([e.sprite.position, damage, .7, i, kind])
+	sound([164, 280, 440, 660][i])
+	if e.hp <= 0:
+		e.sprite.hide()
+		known(e).kills += 1
+		if expedition:
+			on_kill(e)
+			if e.reward >= 0:
+				record(e, "drops", "Breakwater" if e.kind == 3 else "Gold")
+		if target == e:
+			target = null
+			cycle()
+		if not area and not enemies.any(adjacent):
+			victory()
+
+
+func victory():
+	for i in channel.keys():
+		if i == 3:
+			heal(60)
+			charges[i] -= 1
+		elif i < 2:
+			energy[i] = minf(max_energy(), energy[i] + channel[i].cost)
+		else:
+			mana[i] += channel[i].cost
+	reset_combat()
+	cooldown.fill(0)
+	cast_cd.fill(0)
+	cleared = cleared or (not expedition and not enemies.any(func(e): return e.hp > 0))
+	sound(880)
+	tell("Victory   •   Exploration resumes" if expedition else "Chamber secured")
+
+
+func cast_name(i):
+	return ["Crush", "Volley", "Flare", "Grace"][i]
+
+
+func study(i):
+	if available(i) and valid(target):
+		record(target, "traits", TRAITS[target.kind])
+		tell("Studied   •   " + TRAITS[target.kind])
+		spend(i)
+
+
+func start_cast(i):
+	if channel.has(i):
+		return cancel_cast(i)
+	if not available(i):
+		return
+	var amount = 24 if i < 2 else 28
+	if (
+		(i >= 2 and not charges[i])
+		or (energy[i] if i < 2 else mana[i]) < amount
+		or cast_cd[identity(i)] > 0
+	):
+		return tell("Need resources, a charge and a ready skill")
+	if i != 3 and reach_error(6 if i == 2 else i, target):
+		return tell("Face a target within reach")
+	channel[i] = {"target": target, "cost": amount, "tile": target.tile if target else tile}
+	pay(i, amount, i >= 2)
+	if expedition:
+		practice(i, target, 7 if i == 3 else i)
+	spend(i)
+
+
+func cancel_cast(i):
+	if ready_for(i) and channel.has(i):
+		channel.erase(i)
+		retarget = -1
+		tell("Cancelled   •   Action available")
+
+
+# The barrage stays on its original tile even if the chosen enemy dies.
+func blast_area(center):
+	var area = [center]
+	for d in Cells.DIR:
+		if cells.walkable(center + d):
+			area.append(center + d)
+	return area
+
+
+func volley(center):
+	var area = blast_area(center)
+	if area.has(tile):
+		for i in 4:
+			if hp[i] > 0:
+				wound(i, 5)
+		tell("Volley splash   •   Party −5 HP")
+	for foe in enemies:
+		if foe.hp > 0 and area.has(foe.tile):
+			damage_enemy(foe, 54 if foe.tile == center else 28, 1, "Ranged", true)
+	if not done and not enemies.any(adjacent):
+		victory()
+
+
+func progress(i):
+	if not ready_for(i) or not channel.has(i):
+		return
+	var e = channel[i].target
+	var center = channel[i].tile
+	if i in [0, 2] and reach_error(6 if i == 2 else i, e):
+		retarget = i
+		return tell("Choose a new target or cancel")
+	channel.erase(i)
+	retarget = -1
+	if i >= 2:
+		charges[i] -= 1
+	cast_cd[identity(i)] = 3
+	if i == 0:
+		damage_enemy(e, 65, i, attack_type(i))
+	elif i == 1:
+		volley(center)
+	elif i == 3:
+		heal(60)
+	else:
+		if e.kind == 1:
+			record(e, "traits", TRAITS[1])
+		damage_enemy(e, 42 if e.kind == 1 else 86, i, "Spell")
+	if engaged:
+		spend(i)
 
 
 # Pursue over open grid cells, including around blind corners.
@@ -363,11 +852,195 @@ func pursue(e):
 				continue
 			first[n] = n if p == e.tile else first[p]
 			if n == tile:
+				e.dir = Cells.DIR.find(first[n] - e.tile)
 				e.tile = first[n]
 				e.pos.x = e.tile.x * Cells.SIDE
 				e.pos.z = e.tile.y * Cells.SIDE
 				return
 			frontier.append(n)
+
+
+func strike(e, heavy = false):
+	var dir = posmod(Cells.DIR.find(e.tile - tile) - facing, 4)
+	var slots = [[0, 1], [1, 3], [2, 3], [0, 2]][dir]
+	var choices = []
+	for s in slots:
+		if hp[order[s]] > 0:
+			choices.append(order[s])
+	if choices.is_empty():
+		choices = order.filter(func(i): return hp[i] > 0)
+	if choices.is_empty():
+		return
+	var who = choices[combat_rng.randi_range(0, choices.size() - 1)]
+	if e.kind == 2:
+		for j in choices:
+			if hp[j] < hp[who]:
+				who = j
+	var victims = choices if heavy else [who]
+	if shield and hp[0] > 0:
+		victims = [0]
+	for h in victims:
+		var damage = (38 if heavy else [17, 10, 11, 22][e.kind]) + (5 if dir else 0)
+		var accuracy = 94 + (12 if surprise < 0 else 0)
+		if guarding.has(h):
+			accuracy -= 12
+			damage = maxi(1, ceili(damage * .65) - 3)
+			if combat_rng.randi_range(1, 100) <= 18:
+				damage = ceili(damage * .35)
+		if combat_rng.randi_range(1, 100) > accuracy:
+			tell(HEROES[h] + " evaded")
+			continue
+		if combat_rng.randi_range(1, 100) <= (22 if surprise < 0 else 4):
+			damage = ceili(damage * 1.5)
+		if shield and hp[0] > 0:
+			damage = ceili(damage * .4)
+		if weapon(h) == "Axe":
+			damage -= 2
+		if e.kind == 2:
+			venom[h] = 12.
+		if heavy and channel.has(h) and combat_rng.randi_range(1, 100) > attributes(h)[2]:
+			disable_cast(h, "Stun")
+			record(e, "skills", "Stagger")
+		damage = reduce_damage(h, maxi(1, damage))
+		wound(h, damage)
+		tell("%s  •  %s −%d" % [NAMES[e.kind], HEROES[h], damage])
+	e.strike = .31
+	sound(92)
+
+
+func disable_cast(i, effect):
+	# The roll for landing a disabling effect has already succeeded.
+	if not channel.has(i) or (effect == "Silence" and i < 2):
+		return
+	channel.erase(i)
+	if retarget == i:
+		retarget = -1
+	tell(HEROES[i] + "   •   " + effect + " cancelled channeling")
+
+
+func wound(i, amount):
+	hp[i] = maxi(0, hp[i] - amount)
+	hurt[i] = .35
+	flash = .2
+	if hp[i] == 0:
+		disable_cast(i, "Fallen")
+		fallen(i)
+	if hp.max() == 0:
+		done = "Party fallen"
+
+
+func tick_venom(h, dt):
+	if venom[h] > 0 and hp[h] > 0:
+		var old = ceil(venom[h] / 4.)
+		venom[h] = maxf(0, venom[h] - dt)
+		if ceil(venom[h] / 4.) < old:
+			wound(h, 2)
+
+
+func summon(e):
+	record(e, "skills", "Call Skitters")
+	for p in summon_tiles():
+		if cells.walkable(p) and p != tile and not occupied(p):
+			spawn(2, p, 38, 0.)
+			enemies.back().awake = true
+			enemies.back().alert = true
+	sound(880)
+	tell("Skitters answer the call")
+
+
+func enemy_action(e):
+	if not adjacent(e):
+		pursue(e)
+		if adjacent(e):
+			observe(e)
+		return
+	observe(e)
+	e.turns += 1
+	e.exposed = 0
+	if e.wind:
+		e.wind = 0
+		if e.kind == 1:
+			e.called = true
+			summon(e)
+		else:
+			record(e, "skills", "Hammer sweep")
+			strike(e, true)
+			e.exposed = 1
+		return
+	if e.kind == 3 and not e.phase and e.hp <= e.max * .55:
+		e.phase = true
+		summon(e)
+		return
+	if (e.kind == 1 and not e.called) or (e.kind == 3 and e.turns % 2 == 1):
+		e.wind = 1
+		sound(880 if e.kind == 1 else 164)
+		tell(NAMES[e.kind] + " is preparing an ability")
+		return
+	if e.kind in [0, 1]:
+		for i in channel.keys():
+			if hp[i] > 0 and not shield and (e.kind == 1 or order.find(i) < 2):
+				var effect = "Silence" if e.kind == 1 else "Stun"
+				if effect == "Silence" and i < 2:
+					continue
+				record(e, "skills", effect)
+				if (
+					combat_rng.randi_range(1, 100)
+					<= clampi(65 - int(attributes(i)[4] * .6), 10, 90)
+				):
+					disable_cast(i, effect)
+				else:
+					tell(HEROES[i] + " resisted disruption")
+				return
+	record(e, "skills", "Venom bite" if e.kind == 2 else "Strike")
+	strike(e)
+
+
+func run_enemies(dt):
+	if motion > 0:
+		return
+	wait -= dt * speed
+	if wait > 0:
+		return
+	if actors.is_empty():
+		surprise = 0
+		begin_party()
+		return
+	acting = actors.pop_front()
+	enemy_action(acting)
+	wait = .65
+
+
+func roam(dt):
+	grace = maxf(0, grace - dt)
+	detect()
+	if engaged or grace > 0:
+		return
+	for e in enemies:
+		if e.hp <= 0:
+			continue
+		e.step -= dt
+		if e.step > 0:
+			continue
+		e.step = 1.55 if e.kind != 2 else 1.18
+		var dist = e.tile.distance_to(tile)
+		var previous = e.tile
+		if e.awake or dist <= 2.1 or (dist <= 6 and line_clear(e.tile, tile)):
+			e.alert = true
+			e.awake = true
+			pursue(e)
+		elif e.kind in [0, 2]:
+			for d in [e.dir, (e.dir + 1) % 4, (e.dir + 3) % 4, (e.dir + 2) % 4]:
+				var p = e.tile + Cells.DIR[d]
+				if cells.walkable(p) and not occupied(p) and p != tile:
+					e.tile = p
+					break
+		if previous != e.tile:
+			e.dir = Cells.DIR.find(e.tile - previous)
+			e.pos.x = cells.world(e.tile).x
+			e.pos.z = cells.world(e.tile).z
+		detect()
+		if engaged:
+			return
 
 
 func tick(dt):
@@ -379,75 +1052,34 @@ func tick(dt):
 		cells.cam.rotation.y = lerpf(start_angle, goal_angle, u)
 	cells.animate(dt)
 	notice -= dt
-	shield -= dt
 	flash -= dt
 	for n in notes:
 		n[2] -= dt
 	while notes.size() and notes[0][2] <= 0:
 		notes.pop_front()
 	for i in 4:
-		cooldown[i] = max(0, cooldown[i] - dt)
 		hurt[i] -= dt
-		if i < 2 or not engaged:
-			energy[i] = min(100., energy[i] + dt * 7)
-	if engaged and calling > 0 and caller and caller.awake:
-		var before = ceil(calling)
-		calling -= dt
-		if ceil(calling) != before:
-			sound(880)
-		if calling <= 0:
-			for p in summon_tiles():
-				if tile == p or occupied(p):
-					var side = 1 if p.x == 2 else 7
-					for y in [6, 5, 4, 3]:
-						p = Vector2i(side, y)
-						if tile != p and not occupied(p):
-							break
-				spawn(2, p, 34, 0.)
-				enemies.back().awake = true
-			tell("The bell rings  •  Skitters approach!")
+		if not engaged:
+			tick_venom(i, dt)
+			energy[i] = minf(max_energy(), energy[i] + dt * 7)
+			mana[i] = minf(100., mana[i] + dt * 4)
+	if engaged:
+		if enemy_side:
+			run_enemies(dt)
+	else:
+		roam(dt)
 	for e in enemies:
 		if e.hp <= 0:
 			continue
 		e.hit -= dt
 		e.strike -= dt
-		e.exposed -= dt
-		if (
-			expedition
-			and not e.awake
-			and (e.tile.distance_to(tile) <= 1 or (e.kind == 3 and can_see(e)))
-		):
-			e.awake = true
-			engaged = true
-		if engaged and e.awake:
-			if tile.distance_to(e.tile) > 1:
-				e.step -= dt
-				if e.step <= 0:
-					pursue(e)
-					e.step = 1.25
-			else:
-				e.step = 1.1
-				e.timer -= dt
-				if e.timer <= 0:
-					strike(e)
-					e.timer = [3.2, 3.7, 2.65, 5.][e.kind]
-					if e.kind == 3:
-						e.exposed = 2.4
-						tell("Guard broken   •   Strike now!")
-		var pose = (
-			2
-			if e.strike > 0 or e.exposed > 0
-			else (
-				1
-				if (
-					e.timer < (1.6 if e.kind == 3 else .7)
-					or (e.kind == 1 and calling > 0 and e.awake and engaged)
-				)
-				else 0
-			)
-		)
+		var pose = 2 if e.strike > 0 or e.exposed > 0 else (1 if e.wind else 0)
 		e.sprite.texture = cells.frames[e.kind][pose]
-		e.sprite.modulate = Color(2, .45, .4) if e.hit > 0 else Color.WHITE
+		e.sprite.modulate = (
+			Color(2, .45, .4)
+			if e.hit > 0
+			else (Color(1.4, 1.25, .9) if e == acting else Color.WHITE)
+		)
 		var at = e.pos + Vector3.UP * .025 * sin(time * 3 + e.kind)
 		if not expedition and e.tile == Vector2i(4, 5) and e.kind < 2:
 			var offset = (
@@ -462,59 +1094,80 @@ func tick(dt):
 		if e.strike > 0:
 			at += at.direction_to(eye()) * .55 * sin(e.strike * 10)
 		e.sprite.position = e.sprite.position.lerp(at, min(1., dt * 10))
-	if not can_see(target):
+	if not target or target.hp <= 0:
 		cycle()
 	if caller:
 		bell_light.visible = caller.hp > 0
 		bell_light.position = caller.sprite.position + Vector3(-.65, .25, 0)
-		bell_light.light_energy = 2. + sin(time * 12) if engaged and calling > 0 else .6
-	if expedition:
-		return
-	if cleared and not loot and tile.distance_to(Vector2i(4, 3)) <= 1:
+		bell_light.light_energy = 2. + sin(time * 12) if caller.wind else .6
+	if not expedition and cleared and not loot and tile.distance_to(Vector2i(4, 3)) <= 1:
 		loot = true
 		cells.cache.hide()
 		sound(880)
-		tell("Breakwater  •  Rare shield recovered")
 
 
 func _process(delta):
-	if not paused and not help and not done:
+	if not help and not done and not page:
 		tick(min(delta, .1))
 	hud.queue_redraw()
+
+
+func menus(k):
+	if page:
+		if k in [KEY_B, KEY_L, KEY_ESCAPE]:
+			page = ""
+		elif k in [KEY_LEFT, KEY_RIGHT]:
+			entry = posmod(entry + (1 if k == KEY_RIGHT else -1), 4)
+		return true
+	if k in [KEY_B, KEY_L]:
+		page = "Bestiary" if k == KEY_B else "Battle log"
+		return true
+	return false
 
 
 func _input(event):
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var k = event.keycode
-	if k == KEY_H or k == KEY_F1 or k == KEY_ESCAPE:
+	if not expedition and menus(k):
+		return
+	if k in [KEY_H, KEY_F1, KEY_ESCAPE]:
 		help = not help
 		return
 	if help:
 		return
 	if not expedition and k == KEY_R and done:
 		get_tree().reload_current_scene()
-		return
 	if done:
 		return
-	if k == KEY_SPACE:
-		pause_game()
-	if k == KEY_TAB:
-		cycle()
-	if k == KEY_BACKSPACE:
-		queue.clear()
-	if not expedition and k == KEY_X and cleared:
-		paused = false
-		done = "Extracted"
-	if k == KEY_Q:
-		move(0, -1)
-	if k == KEY_E:
-		move(0, 1)
+	match k:
+		KEY_SPACE:
+			end_turn()
+		KEY_TAB:
+			cycle()
+		KEY_Q:
+			move(0, -1)
+		KEY_E:
+			move(0, 1)
+		KEY_R:
+			move(0, 2)
+		KEY_X:
+			if engaged:
+				flee()
+			elif cleared:
+				done = "Extracted"
+		KEY_V:
+			speed = 1 if speed == 3 else speed + 1
 	for i in 4:
 		if k == [KEY_W, KEY_D, KEY_S, KEY_A][i]:
 			move(i, 0)
 		if k == KEY_1 + i:
-			act(i + (4 if event.shift_pressed else 0), target)
+			if event.ctrl_pressed:
+				switch_set(i)
+			elif event.alt_pressed:
+				defend(i)
+			else:
+				act(i + (4 if event.shift_pressed else 0), target)
 
 
 func on_kill(_enemy):

@@ -7,21 +7,14 @@ const PAPER = Color("fff0ca")
 const CYAN = Color("61f4ef")
 const DARK = Color("101118f5")
 const RED = Color("ef5350")
-const VERBS = [
-	"Axe • 21 melee",
-	"Slash • 15 melee",
-	"Bolt • 17 magic",
-	"Smite • 12 magic",
-	"Intercept • Guard allies for 4s",
-	"Lunge • 35 melee",
-	"Frost • Interrupt the bell + slow",
-	"Mend • Heal lowest ally for 35"
-]
 var g
 var font = SystemFont.new()
 var hits = []
 var selected = -1
 var tip = ""
+var focus_action = -1
+var aim_tile
+var action_focus = -1
 
 
 func _ready():
@@ -83,82 +76,234 @@ func map_box():
 	label(["N", "E", "S", "W"][g.facing], x + 88, 43, 16, PAPER, true)
 
 
+func chip(r, text, cmd, desc, active = true, ink = GOLD):
+	var hover = r.has_point(get_local_mouse_position())
+	draw_rect(r, Color("304247") if hover and active else Color("211d20"))
+	draw_rect(r, ink if active else Color("564b43"), false, 1)
+	label(
+		text, r.get_center().x, r.get_center().y + 5, 14, ink if active else Color("978a79"), true
+	)
+	if active:
+		button(r, cmd, desc)
+	elif hover:
+		tip = desc
+
+
+func command_bar(base):
+	var p = base - Vector2(0, 84)
+	panel(Rect2(p, Vector2(533, 80)), RED if g.enemy_side else GOLD)
+	var side = "ENEMY TURN" if g.enemy_side else "YOUR TURN"
+	label(
+		"ROUND %d    /    %s" % [g.round_no, side],
+		p.x + 14,
+		p.y + 25,
+		16,
+		RED if g.enemy_side else CYAN
+	)
+	var dirs = []
+	for e in g.enemies.filter(g.adjacent):
+		var dir = posmod(g.Cells.DIR.find(e.tile - g.tile) - g.facing, 4)
+		var title = ["Front", "Right", "Rear", "Left"][dir]
+		if not dirs.has(title):
+			dirs.append(title)
+	label("  ·  ".join(dirs), p.x + 351, p.y + 25, 14, GOLD, true)
+	chip(
+		Rect2(p + Vector2(476, 8), Vector2(45, 23)),
+		"%d×" % g.speed,
+		["speed"],
+		"V   Enemy animation speed"
+	)
+	var x = p.x + 12
+	for v in [[-1, "Left", 67], [2, "180°", 62], [1, "Right", 67]]:
+		chip(
+			Rect2(x, p.y + 36, v[2], 33),
+			v[1],
+			["turn", v[0]],
+			"Turn the party • uses the full turn",
+			g.has_turn()
+		)
+		x += v[2] + 5
+	var odds = g.odds()
+	chip(
+		Rect2(x, p.y + 36, 123, 33),
+		"Flee %d%%" % odds if odds else "Trapped",
+		["flee"],
+		"X   Attempt escape before acting" if odds else "No open retreat route",
+		g.has_turn() and odds > 0
+	)
+	chip(
+		Rect2(x + 129, p.y + 36, 168, 33),
+		"End Turn",
+		["end"],
+		"Space   Continue casts and defend with unused actions",
+		g.choice(),
+		CYAN
+	)
+
+
 func party():
-	var base = size - Vector2(490, 260)
+	var base = size - Vector2(554, 313)
+	if g.engaged:
+		command_bar(base)
 	for slot in 4:
 		var i = g.order[slot]
-		var pos = base + Vector2(slot % 2 * 236, slot / 2 * 121)
+		var p = base + Vector2(slot % 2 * 269, slot / 2 * 148)
 		var uv = Vector2(1146 + i % 2 * 258, 625 + i / 2 * 150)
-		var r = Rect2(pos, Vector2(233, 118))
-		panel(r, CYAN if selected == slot else GOLD)
-		var portrait = Rect2(pos + Vector2(7, 8), Vector2(94, 102))
-		art(
-			portrait, Rect2(uv, Vector2(104, 118)), Color.WHITE if g.hp[i] else Color(.35, .35, .35)
-		)
+		var r = Rect2(p, Vector2(264, 143))
+		var ready = g.available(i)
+		var casting = g.channel.has(i)
+		var color = Color("c9a4ff") if casting else (CYAN if ready else GOLD)
+		panel(r, color if not g.engaged or casting or ready else Color("795d49"))
+		if ready or selected == slot:
+			draw_rect(r.grow(-2), PAPER if selected == slot else CYAN, false, 2)
+		var portrait = Rect2(p + Vector2(8, 9), Vector2(76, 84))
+		var tint = Color.WHITE if g.hp[i] else Color(.35, .35, .35)
 		if i == 1 and g.ranger:
-			draw_texture_rect(
-				ASH, portrait, false, Color.WHITE if g.hp[i] else Color(.35, .35, .35)
-			)
-		button(portrait, ["slot", slot], "Select two portraits to swap positions")
-		label(g.HEROES[i], pos.x + 109, pos.y + 27, 17)
-		label(
-			g.attack_type(i),
-			pos.x + 183,
-			pos.y + 26,
-			12,
-			CYAN if g.attack_type(i) in ["Ranged", "Spell"] else GOLD,
-			true
+			draw_texture_rect(ASH, portrait, false, tint)
+		else:
+			art(portrait, Rect2(uv, Vector2(104, 118)), tint)
+		button(
+			portrait,
+			["slot", slot],
+			"Select two portraits to swap   •   In combat, both spend an action"
 		)
-		label(str(i + 1), pos.x + 220, pos.y + 27, 15, GOLD)
-		for j in 2:
-			var bp = pos + Vector2(108, 34 + 17 * j)
-			var n = g.hp[i] if j == 0 else int(g.energy[i])
-			var total = g.HP[i] if j == 0 else 100
-			var col = RED if j == 0 else (Color("72cf53") if i < 2 else Color("4da8ff"))
-			draw_rect(Rect2(bp, Vector2(114, 13)), Color("302522"))
-			draw_rect(Rect2(bp, Vector2(114. * n / total, 13)), col)
-			label(str(n) + " / " + str(total), bp.x + 57, bp.y + 12, 12, PAPER, true)
-		for j in 2:
-			var a = i + 4 * j
-			var rect = Rect2(pos + Vector2(109 + 59 * j, 70), Vector2(52, 40))
-			var icon = (
-				Rect2(uv + Vector2(192, 1), Vector2(54, 54))
-				if not j
-				else Rect2(500 + [3, 1, 0, 4][i] * 82, 836, 79, 79)
-			)
-			art(rect, icon)
-			var reason = g.reach_error(a, g.target)
-			if reason:
-				draw_rect(rect, Color(0, 0, 0, .7))
-				label("—", rect.get_center().x, rect.position.y + 26, 18, GOLD, true)
-			elif g.cooldown[i] > 0:
-				draw_rect(rect, Color(0, 0, 0, .66))
-				label(
-					"%.1f" % g.cooldown[i],
-					rect.get_center().x,
-					rect.position.y + 26,
-					16,
-					PAPER,
-					true
-				)
-			if g.queue.has(i) and g.queue[i][0] == a:
-				draw_rect(rect, CYAN, false, 3)
-			button(
-				rect,
-				["act", a],
-				(
-					(reason if reason else action_tip(a))
-					+ "   •   "
-					+ ("Shift + " if j else "")
-					+ str(i + 1)
-				)
-			)
-		if g.hurt[i] > 0:
-			draw_rect(r, RED, false, 5)
+		label(g.HEROES[i], p.x + 92, p.y + 25, 18, PAPER)
+		label(str(i + 1), p.x + 244, p.y + 24, 14, GOLD, true)
+		var state = g.attack_type(i)
 		if g.hp[i] <= 0:
-			label("Fallen", pos.x + 54, pos.y + 70, 19, RED, true)
-		if i == 0 and g.shield > 0:
-			draw_rect(portrait, CYAN, false, 3)
+			state = "Fallen"
+		elif casting:
+			state = "Casting"
+		elif g.guarding.has(i):
+			state = "Defend"
+		elif i == 0 and g.shield:
+			state = "Guard"
+		elif g.spent.has(i):
+			state = "Spent"
+		label(state, p.x + 198, p.y + 24, 13, color, true)
+		for j in 3 if i >= 2 else 2:
+			var bp = p + Vector2(92, 32 + j * 19)
+			var n = [g.hp[i], g.energy[i], g.mana[i]][j]
+			var total = [g.HP[i], g.max_energy(), 100][j]
+			draw_rect(Rect2(bp, Vector2(163, 15)), Color("382629"))
+			draw_rect(
+				Rect2(bp, Vector2(163. * clampf(n / float(total), 0., 1.), 15)),
+				[Color("ba3439"), Color("548434"), Color("2960ad")][j]
+			)
+			label(
+				["HP", "STA", "MP"][j] + "    %d / %d" % [n, total],
+				bp.x + 81,
+				bp.y + 12,
+				12,
+				PAPER,
+				true
+			)
+		if g.venom[i] > 0:
+			label("Venom", p.x + 46, p.y + 25, 14, Color.GREEN_YELLOW, true)
+		var set_name = "Set II" if g.alternate[g.identity(i)] else "Set I"
+		chip(
+			Rect2(p + Vector2(9, 99), Vector2(57, 34)),
+			set_name,
+			["set", i],
+			(
+				"Switch to "
+				+ g.WEAPONS[g.identity(i)][int(not g.alternate[g.identity(i)])]
+				+ "   •   Free once per turn"
+			),
+			(
+				g.hp[i] > 0
+				and (not g.engaged or (g.choice() and not g.switched.has(i) and not casting))
+			)
+		)
+		if casting:
+			chip(
+				Rect2(p + Vector2(70, 99), Vector2(111, 34)),
+				"Complete",
+				["act", i],
+				"Complete " + g.cast_name(i),
+				g.ready_for(i),
+				color
+			)
+			chip(
+				Rect2(p + Vector2(185, 99), Vector2(70, 34)),
+				"Cancel",
+				["cast", i],
+				"Cancel without refunding the cost",
+				g.ready_for(i)
+			)
+		else:
+			for j in 2:
+				var a = i + 4 * j
+				var box = Rect2(p + Vector2(70 + 70 * j, 99), Vector2(66, 34))
+				var reason = g.reach_error(a, g.target)
+				var cd = int(g.cooldown[i]) if j else 0
+				var title = g.ACT[a] if j else g.weapon(i)
+				if a == 4:
+					title = "Guard"
+				if cd:
+					title = "%d rd" % cd
+				var desc = reason if reason else action_tip(a)
+				chip(
+					box,
+					title,
+					["act", a],
+					desc,
+					ready and not cd and not reason,
+					CYAN if j else PAPER
+				)
+				if box.has_point(get_local_mouse_position()) and ready:
+					focus_action = a
+			chip(
+				Rect2(p + Vector2(210, 99), Vector2(45, 34)),
+				"Def",
+				["def", i],
+				"Defend  •  Mitigate damage and recover extra stamina",
+				ready
+			)
+			var delay = g.cast_cd[g.identity(i)]
+			if i >= 2:
+				var cast_box = Rect2(p + Vector2(10, 67), Vector2(72, 23))
+				chip(
+					cast_box,
+					"%d rd" % delay if delay else g.cast_name(i) + " " + str(g.charges[i]),
+					["cast", i],
+					"2 turns   •   28 MP   •   " + ("86 fire damage" if i == 2 else "Heal 60"),
+					ready and g.charges[i] > 0 and delay <= 0,
+					Color("debaff")
+				)
+			else:
+				chip(
+					Rect2(p + Vector2(92, 71), Vector2(78, 20)),
+					"Study",
+					["study", i],
+					"Identify a resistance or vulnerability • 1 action",
+					ready
+				)
+				chip(
+					Rect2(p + Vector2(175, 71), Vector2(80, 20)),
+					"%d rd" % delay if delay else g.cast_name(i),
+					["cast", i],
+					(
+						"2 turns   •   24 stamina   •   "
+						+ (
+							"65 damage"
+							if i == 0
+							else "54 damage + splash   •   Allies in area lose 5 HP"
+						)
+					),
+					ready and delay <= 0
+				)
+				if (
+					ready
+					and Rect2(p + Vector2(175, 71), Vector2(80, 20)).has_point(
+						get_local_mouse_position()
+					)
+				):
+					focus_action = i
+					if i == 1 and g.valid(g.target):
+						aim_tile = g.target.tile
+		if g.hurt[i] > 0:
+			draw_rect(r, RED, false, 4)
 
 
 func screen(pos):
@@ -171,25 +316,29 @@ func enemies():
 			continue
 		var ctr = screen(e.sprite.position)
 		var half = ctr.y - screen(e.sprite.position + Vector3.UP * e.sprite.position.y).y
-		var y = clamp(ctr.y - half - 23, 86, size.y - 310)
+		var y = clamp(ctr.y - half - 23, 100, size.y - 310)
 		var active = e == g.target
 		var r = Rect2(ctr.x - 81, y, 162, 12)
 		draw_rect(r.grow(3), Color.BLACK)
 		draw_rect(r, Color("471b1d"))
 		draw_rect(Rect2(r.position, Vector2(162. * e.hp / e.max, 12)), Color("d32c28"))
 		draw_rect(r.grow(1), CYAN if active else GOLD, false, 2)
-		label(g.NAMES[e.kind], ctr.x, y - 7, 18, CYAN if active else PAPER, true)
-		if e.kind == 3:
-			var status = (
-				"EXPOSED   x2"
-				if e.exposed > 0
-				else ("HAMMER   •   GUARD!" if e.timer < 1.6 else "Armored")
-			)
-			label(status, ctr.x, y - 33, 18, CYAN if e.exposed > 0 else GOLD, true)
-		if e.kind == 1 and e.awake and g.calling > 0 and g.engaged:
-			label("Calling  %.1f" % g.calling, ctr.x, y - 33, 22, GOLD, true)
-		var hitbox = Rect2(ctr.x - half, y - 28, 2 * half, 2 * half + 40)
+		var state = "Preparing…" if e.wind else ("Exposed" if e.exposed else "")
+		if state:
+			label(state, ctr.x, y - 8, 17, CYAN if e.exposed else GOLD, true)
+		if e == g.acting:
+			draw_rect(r.grow(5), PAPER, false, 2)
+		if action_focus >= 0 and not g.reach_error(action_focus, e) and action_focus not in [4, 7]:
+			draw_rect(r.grow(6), Color.GREEN_YELLOW, false, 2)
+		var hitbox = Rect2(ctr.x - half * .76, y - 28, 1.52 * half, 2 * half + 40)
 		hits.append([hitbox, ["target", e]])
+		if hitbox.has_point(get_local_mouse_position()):
+			var info = g.journal.get(e.kind, {})
+			var traits = "  •  ".join(info.get("traits", []))
+			tip = (
+				"%s    Lv %d    %d / %d HP   %s   %s"
+				% [g.NAMES[e.kind], e.kind + 1, e.hp, e.max, state, traits]
+			)
 	for n in g.notes:
 		if g.cells.cam.is_position_behind(n[0]):
 			continue
@@ -227,6 +376,10 @@ func overlay(title, rows):
 func _draw():
 	hits.clear()
 	tip = ""
+	aim_tile = null
+	if g.page:
+		book()
+		return
 	if g.expedition and g.sheet:
 		draw_sheet()
 		return
@@ -244,43 +397,57 @@ func _draw():
 		label(g.TITLES[g.depth], 36, 72, 16, GOLD)
 		label("Lv %d   •   %d XP   •   %d gold" % [g.level, g.xp, g.gold], 20, 119)
 		label("P   Draughts × %d" % g.potions, 20, 146, 17, CYAN)
-		label("M   Map   I   Party   X   Leave", 20, 173, 16)
+		button(
+			Rect2(18, 125, 181, 28),
+			["drink"],
+			"Heal most wounded hero for 40   •   Uses their action"
+		)
+		label("M   Map     I   Party     B   Bestiary", 20, 173, 16)
+		label("L   Log     H   Help     X   " + ("Flee" if g.engaged else "Leave"), 20, 199, 16)
+		if g.engaged and g.smoke:
+			chip(
+				Rect2(20, 220, 208, 36),
+				"Smoke   •   Flee 100%",
+				["smoke"],
+				"One escape per rest   •   Requires an open path",
+				g.has_turn() and g.odds() > 0
+			)
+		if g.engaged and g.hazard_ready():
+			chip(
+				Rect2(20, 265, 230, 40),
+				"F   " + ("Slam gate" if g.depth == 1 else "Spring floor trap"),
+				["hazard"],
+				"Spend a selected or available action",
+				g.choice()
+			)
 	else:
 		art(Rect2(16, 16, 340, 56), Rect2(9, 8, 360, 60))
-	map_box()
 	party()
+	if g.channel.has(1):
+		aim_tile = g.channel[1].tile
+	map_box()
+	if aim_tile != null and g.tile in g.blast_area(aim_tile):
+		label("Volley   /   All allies at risk", size.x - 290, size.y - 410, 16, RED, true)
 	var mid = size.x * .5
-	var b = Rect2(17, size.y - 79, 60, 60)
-	art(b, Rect2(10, 850, 72, 72))
-	button(b, ["pause"], "Space • Tactical pause")
-	label("WASD  Move     Q / E  Turn     H  Help", 94, size.y - 53, 16)
-	label("Tab  Target     1–4  Attack     Shift  Skill", 94, size.y - 26, 16, GOLD)
-	var text = ""
-	if not g.engaged:
-		text = "Select a foe  •  Click a weapon to attack"
-	if g.engaged and g.calling > 0:
-		text = "Cast Frost on the Wickling to silence the bell"
-	if g.cleared:
-		text = (
-			"X   Return home"
-			+ ("   •   Breakwater acquired" if g.loot else "   •   Search beyond the arch")
-		)
+	var text = "WASD   Move      Q / E   Turn      H   Guide"
 	if g.expedition:
 		text = g.hint()
-		if g.engaged:
-			text = "Tab   •   Target a foe"
-		if g.engaged and g.caller and g.caller.awake and g.calling > 0:
-			text = "Cast Frost on the Wickling to silence the bell"
-	if g.notice > 0:
+	if g.engaged:
+		text = "Choose a card action   •   Tab to target" if not g.enemy_side else "Enemies acting"
+		if g.round_no == 1:
+			label(g.opener, mid, 48, 18, GOLD, true)
+	if g.grace > 0:
+		text = "Safe retreat   •   %.1f s" % g.grace
+	elif g.notice > 0:
 		text = g.message
-	if tip:
+	if tip and not g.enemy_side:
 		text = tip
-	if text:
-		label(text, mid, size.y - 36, 20, PAPER, true)
-	if g.paused:
-		panel(Rect2(mid - 227, 19, 454, 66), CYAN)
-		label("Tactical pause", mid, 49, 25, CYAN, true)
-		label("Queue actions  •  Space to resume", mid, 72, 15, PAPER, true)
+	if g.retarget >= 0:
+		text = "Choose another target and complete, or cancel"
+	var at = (size.x - 545) * .5
+	label(text, at, size.y - 38, 18, PAPER, true)
+	action_focus = focus_action
+	focus_action = -1
 	if g.done:
 		overlay(
 			g.done,
@@ -297,11 +464,11 @@ func _draw():
 				"WASD   Step and strafe      Q / E   Turn      Tab   Cycle target",
 				"Select a foe. On a hero card, click left for attack or right for skill.",
 				"1–4   Attack     Shift + 1–4   Guard, %s, Frost, Mend" % g.ACT[5],
-				"Space   Pause and queue one action per hero",
-				"Backspace   Clear orders      Select two portraits to swap",
-				"Silence the Wickling with Frost or face the Skitters.",
+				"Space   End turn     •     Unused actions defend or finish casting",
+				"Click two portraits to swap     •     R   Turn around",
+				"Set I / II   Switch weapon   •   V  Enemy speed   •   B  Bestiary",
 				"F   Use stairs, locks, loose walls   •   M   Map   •   P   Potion",
-				"X   Retreat or extract   •   F5   Save   •   F9   Load",
+				"X   Disengage in combat or leave outside combat   •   F5   Save   •   F9   Load",
 				"H or Esc   Close this guide"
 			]
 		)
@@ -314,6 +481,8 @@ func _draw():
 
 
 func _gui_input(event):
+	if g.page:
+		return
 	if (
 		g.expedition
 		and g.full_map
@@ -347,9 +516,29 @@ func _gui_input(event):
 			"town":
 				g.service(cmd[1])
 			"target":
-				g.target = cmd[1]
-			"pause":
-				g.pause_game()
+				g.select_target(cmd[1])
+			"turn":
+				g.move(0, cmd[1])
+			"speed":
+				g.speed = 1 if g.speed == 3 else g.speed + 1
+			"end":
+				g.end_turn()
+			"flee":
+				g.flee()
+			"smoke":
+				g.flee(true)
+			"set":
+				g.switch_set(cmd[1])
+			"hazard":
+				g.interact()
+			"drink":
+				g.drink()
+			"def":
+				g.defend(cmd[1])
+			"study":
+				g.study(cmd[1])
+			"cast":
+				g.start_cast(cmd[1])
 			"act":
 				g.act(cmd[1], g.target)
 			"slot":
@@ -362,13 +551,51 @@ func _gui_input(event):
 
 
 func action_tip(a):
-	if g.attack_type(a) == "Fist":
-		return "Unarmed • 4 melee"
-	if g.attack_type(a) == "Spell":
-		return "Ranged spell • " + VERBS[a]
-	if g.ranger and a % 4 == 1:
-		return "Arrow • 15 ranged" if a == 1 else "Pierce • 35 ranged"
-	return VERBS[a]
+	var i = a % 4
+	if a < 4:
+		var text = "%s   •   %s   •   %d STA" % [g.weapon(i), g.attack_type(a), g.cost(a)]
+		if g.dual(i):
+			text += "   •   Two strikes"
+		if g.energy[i] < g.cost(a):
+			text += "   •   Low stamina: reduced accuracy and damage"
+		return text
+	var text = ["Intercept attacks for one round", "Power strike", "Frost strike", "Heal 35"][i]
+	if a == 6 and g.target and g.target.wind:
+		text += "    Interrupt %d%%" % g.interrupt_odds(i, g.target)
+	return text + "   •   %d " % g.cost(a) + ("MP" if i >= 2 else "STA")
+
+
+func book():
+	if g.page == "Battle log":
+		var lines = g.history.slice(-12)
+		lines.append("L   Close")
+		overlay(g.page, lines)
+		return
+	var i = g.entry
+	var data = g.journal.get(i, {})
+	var c = size * .5
+	draw_rect(Rect2(Vector2.ZERO, size), Color("09090cef"))
+	panel(Rect2(c - Vector2(470, 270), Vector2(940, 540)))
+	label("BESTIARY     /     %02d" % [i + 1], c.x, c.y - 218, 20, GOLD, true)
+	if data:
+		label(g.NAMES[i], c.x, c.y - 147, 34, PAPER, true)
+		var image = g.Cells.portrait(i)
+		if image:
+			var dims = image.get_size()
+			dims *= minf(270. / dims.x, 290. / dims.y)
+			draw_texture_rect(image, Rect2(c + Vector2(-280, 24) - dims * .5, dims), false)
+		var rows = ["Level %d     •     HP %d     •     Kills %d" % [i + 1, data.max, data.kills]]
+		for pair in [
+			["Habitat", "zones"], ["Abilities", "skills"], ["Traits", "traits"], ["Loot", "drops"]
+		]:
+			var list = data[pair[1]]
+			rows.append(pair[0] + "    /    " + (", ".join(list) if list else "Unknown"))
+		for j in rows.size():
+			label(rows[j], c.x - 104, c.y - 84 + j * 46, 16, PAPER if j else CYAN)
+		label(g.LORE[i] if data.kills else "Lore unknown", c.x - 104, c.y + 158, 17, GOLD)
+	else:
+		label("Undiscovered", c.x, c.y, 29, PAPER, true)
+	label("← / →    Browse          B    Close", c.x, c.y + 228, 18, CYAN, true)
 
 
 func town_button(r, title, cmd, desc = "", color = GOLD):
@@ -493,11 +720,7 @@ func confirm_box():
 			lines = [
 				"Retreat to Hearthwatch?",
 				"Keep loot and dungeon progress. Gain fatigue and gear wear.",
-				(
-					"Combat escape also risks injury."
-					if g.engaged
-					else "Return without resting to resume here."
-				)
+				"Return without resting to resume here."
 			]
 		"rest":
 			lines = [
@@ -562,6 +785,13 @@ func dungeon_map(big):
 		var mark = g.state.marks.get(p, "")
 		if mark and (mark != "secret" or g.state.secret):
 			label(symbols[mark], pt.x, pt.y + (7 if big else 5), 22 if big else 13, GOLD, true)
+	if aim_tile != null:
+		for p in g.blast_area(aim_tile):
+			var point = c + Vector2(p - center) * scale_px
+			draw_rect(
+				Rect2(point - Vector2.ONE * scale_px * .5, Vector2.ONE * scale_px),
+				Color(1, .45, .1, .85)
+			)
 	for e in g.enemies:
 		if e.hp > 0 and g.seen.has(e.tile) and e.tile.distance_to(g.tile) < 4:
 			draw_circle(c + Vector2(e.tile - center) * scale_px, scale_px * .33, RED)
