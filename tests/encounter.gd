@@ -32,11 +32,13 @@ func rig(heroes = [0, 1, 2, 3], surprise = 0):
 	g.arrange(entries)
 
 
-func fresh(heroes = [0, 1, 2, 3]):
+func fresh(heroes = [0, 1, 2, 3], staged = false):
 	if g:
 		g.free()
 	g = load("res://scripts/game.gd").new()
 	g.combat_rng.seed = 42
+	# Rules resolve at once here. The staged pacing has its own checks below.
+	g.staged = staged
 	root.add_child(g)
 	g.set_process(false)
 	advance(.04)
@@ -355,6 +357,146 @@ func _initialize():
 		if outcomes.size() == 2:
 			break
 	check(outcomes.size() == 2, "Interrupt can succeed or fail")
+
+	# The action bar: keys 1–4 follow whatever the bar shows.
+	fresh()
+	var bar = g.hud.slots()
+	var titles = bar.map(func(x): return x.title)
+	check(
+		titles == ["Axe", "Guard", "Crush", "Defend"],
+		"The bar lists the active hero’s attack, skill, cast and defend"
+	)
+	g.press(0)
+	check(g.energy[0] == 78 and g.active_hero() == 1, "Key 1 attacks with the active hero")
+	g.press(3)
+	check(g.guarding.has(1) and g.active_hero() == 2, "Key 4 defends")
+	g.press(2)
+	check(g.channel.has(2) and g.active_hero() == 3, "Key 3 starts the cast")
+	g.hp[0] = 50
+	g.press(1)
+	bar = g.hud.slots()
+	check(
+		g.ally_pick == "mend" and bar.size() == 4 and bar[0].on and not bar[1].on,
+		"Choosing a heal turns the bar into the allies it can reach"
+	)
+	g.press(1)
+	check(g.ally_pick == "mend" and g.active_hero() == 3, "An unhurt ally cannot be picked")
+	g.press(0)
+	check(g.hp[0] == 85 and g.active_hero() != 3, "Keys 1–4 pick the ally")
+	until_hero(2)
+	bar = g.hud.slots()
+	check(
+		bar.size() == 2 and bar[0].title == "Release Flare" and bar[1].title == "Cancel",
+		"A held cast leaves only release and cancel"
+	)
+	g.press(1)
+	check(not g.channel.has(2) and g.available(2), "Key 2 cancels the held cast")
+	g.press(2)
+	until_hero(2)
+	g.press(0)
+	check(g.charges[2] == 2 and not g.channel.has(2), "Key 1 releases the held cast")
+
+	fresh([1, 0, 2, 3])
+	g.press(1)
+	until_hero(1)
+	g.press(1)
+	check(
+		g.active_hero() == 1 and g.message == "Skill recovering" and not g.hud.slots()[1].on,
+		"A button that is not ready explains itself and spends nothing"
+	)
+
+	fresh()
+	var guard = g.enemies[0]
+	check(g.estimate(0, guard) == 24, "Undiscovered resistances stay out of the damage preview")
+	g.record(guard, "traits", g.TRAITS[0])
+	check(g.estimate(0, guard) == 20, "Known resistances show in the damage preview")
+	g.energy[0] = 5
+	check(g.estimate(0, guard) == 10, "The preview accounts for low stamina")
+	var dealt = {}
+	for attempt in 30:
+		fresh()
+		g.combat_rng.seed = attempt
+		life = g.enemies[0].hp
+		g.act(0, g.enemies[0])
+		dealt[life - g.enemies[0].hp] = true
+	dealt.erase(0)
+	dealt.erase(30)
+	check(dealt.keys() == [20], "A clean hit deals exactly the previewed damage")
+
+	# Staging: the same rules played out over timed beats.
+	fresh([0, 1, 2, 3], true)
+	life = g.target.hp
+	g.act(0, g.target)
+	check(
+		g.target.hp == life and g.busy() and not g.choice() and g.active_hero() == 0,
+		"A swing winds up before it lands"
+	)
+	g.act(0, g.target)
+	g.end_turn()
+	g.move(0, 2)
+	check(
+		g.energy[0] == 78 and not g.guarding.has(0) and g.facing == 0,
+		"Input waits while the swing plays"
+	)
+	for n in 12:
+		if g.freeze > 0 or g.fx.any(func(f): return f.kind == "num"):
+			break
+		g.tick(1. / 60.)
+	var landed = g.fx.any(func(f): return f.kind == "num")
+	check(landed and g.active_hero() == 0, "The blow lands before the turn passes")
+	if g.freeze > 0:
+		var clock = g.time
+		g.tick(.01)
+		check(g.time == clock and g.target.hit > .3, "A hit holds the frame while the target flashes")
+	advance(.7)
+	check(g.active_hero() == 1 and g.choice(), "The turn passes after a beat")
+	g.act(1, g.target)
+	check(g.fx.filter(func(f): return f.kind == "swing").size() == 1, "Daggers open with one swing")
+	advance(.26)
+	check(
+		g.fx.filter(func(f): return f.kind == "swing").size() == 2 and g.active_hero() == 1,
+		"The off-hand follows as its own strike"
+	)
+	advance(.8)
+	check(g.active_hero() == 2 and g.choice(), "Both strikes finish before the next turn")
+	for h in [2, 3]:
+		g.end_turn()
+		advance(.4)
+	var monster = g.enemies[0]
+	hp = g.hp.duplicate()
+	for n in 60:
+		if monster.lunge >= 0:
+			break
+		g.tick(1. / 60.)
+	check(
+		g.acting == monster and monster.lunge >= 0 and g.hp == hp and g.busy(),
+		"A monster rears back before it strikes"
+	)
+	advance(.36)
+	var felt = g.fx.any(
+		func(f): return f.kind == "card" and (f.text == "Evade" or f.text.begins_with("−"))
+	)
+	check(felt and monster.lunge >= 0, "Its blow resolves when the lunge connects")
+	advance(.5)
+	check(monster.lunge < 0 and not g.busy(), "The monster settles back before play moves on")
+
+	fresh([0, 1, 2, 3], true)
+	g.damage_enemy(g.enemies[1], 999, 1, "Melee")
+	var last = g.enemies[0]
+	last.hp = 1
+	g.target = last
+	for n in 200:
+		if not g.engaged:
+			break
+		if g.choice():
+			g.press(0)
+		g.tick(1. / 60.)
+	check(
+		not g.engaged and last.hp == 0 and not g.busy() and last.sprite.visible,
+		"A killing blow ends the fight while the monster is still falling"
+	)
+	advance(1.2)
+	check(not last.sprite.visible and g.freeze <= 0, "The fallen monster sinks out of sight")
 	g.free()
 	await create_timer(.6).timeout
 	quit(fails)

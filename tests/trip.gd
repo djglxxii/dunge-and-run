@@ -116,10 +116,16 @@ func _initialize():
 	party_turn()
 	var operator = g.active_hero()
 	g.interact()
-	var trap_hp = g.target.hp
+	var caught = g.target
+	var trap_hp = caught.hp
+	g.interact()
+	verify(g.active_hero() == operator and not g.choice(), "Input waits while the trap fires")
+	advance(.6)
+	verify(g.active_hero() != operator, "The turn passes once the trap has landed")
+	party_turn()
 	g.interact()
 	verify(
-		g.state.sprung and g.active_hero() != operator and trap_hp == 68 and g.target.hp == trap_hp,
+		g.state.sprung and g.active_hero() != operator and trap_hp == 68 and caught.hp == trap_hp,
 		"Floor trap spends the active hero’s action and fires once"
 	)
 	g.act(2, g.target)
@@ -245,6 +251,7 @@ func _initialize():
 	party_turn()
 	operator = g.active_hero()
 	g.interact()
+	advance(.6)
 	verify(
 		g.state.sprung and g.active_hero() != operator, "Portcullis spends an action on floor two"
 	)

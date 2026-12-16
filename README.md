@@ -22,12 +22,14 @@ Monsters patrol and pursue in real time, even if you stand still. A hostile crea
 
 ![Turn-based encounter in the Brine Cells](docs/combat.png)
 
-Pick a foe in the world or on the turn strip, then choose an action on the active hero’s illuminated card. That hero gets one action, then the turn passes. Hover over buttons for costs and over enemies for known traits. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once on each hero’s own turn. To swap positions, click the active hero’s portrait and a partner’s. The swap spends the active hero’s action and 10 stamina from each hero. The partner keeps their turn.
+Pick a foe in the world or on the turn strip, then choose an action from the bar at the bottom of the screen. The bar always belongs to the hero whose turn it is, and keys 1–4 match its four buttons: weapon attack, skill, two-turn cast, and Defend. Each button shows its cost and the damage it expects against the selected foe, based on what the bestiary knows. That hero gets one action, then the turn passes. Hover over buttons for details and over enemies for known traits. The party cards beside the bar show status only.
 
-- **Defend** reduces incoming damage and restores extra stamina until that hero’s next turn. End Turn completes the active hero’s pending cast, or otherwise has them defend.
+Attacks take a moment to land. A swing winds up, connects, and leaves a beat before the next turn, and input waits while it plays. Monsters rear back before they lunge. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once on each hero’s own turn. To swap positions, click the active hero’s portrait and a partner’s. The swap spends the active hero’s action and 10 stamina from each hero. The partner keeps their turn.
+
+- **Defend** reduces incoming damage and restores extra stamina until that hero’s next turn. Space ends the turn: it completes the active hero’s pending cast, or otherwise has them defend.
 - **Guard** lets Brom intercept attacks until Brom’s next turn. **Frost** can interrupt a preparing enemy. Check the chance on the skill before committing. Enemy windups conceal the exact move.
-- **Crush, Volley, Flare, and Grace** use two actions across two turns. Complete or cancel them on the card. Cancelling or being interrupted costs resources but preserves charges. Volley hits the original tile and splashes into the four neighboring tiles, including the party if in range. Check the orange preview on the minimap. Flare and Grace each have three uses per rest.
-- **Mend and Grace** ask you to choose an ally. Click a highlighted card or press 1–4. Press Escape or the skill again to cancel. Mend cannot target an unhurt ally. Grace can be reserved for anyone conscious and asks again if that ally falls before it completes. Neither revives the fallen. Victory completes a pending Grace on its chosen ally.
+- **Crush, Volley, Flare, and Grace** use two actions across two turns. While a cast is held, the bar offers only Release and Cancel. Cancelling or being interrupted costs resources but preserves charges. Volley hits the original tile and splashes into the four neighboring tiles, including the party if in range. Check the orange preview on the minimap. Flare and Grace each have three uses per rest.
+- **Mend and Grace** ask you to choose an ally. The bar turns into the four heroes. Click one, click a highlighted card, or press 1–4. Press Escape or the skill again to cancel. Mend cannot target an unhurt ally. Grace can be reserved for anyone conscious and asks again if that ally falls before it completes. Neither revives the fallen. Victory completes a pending Grace on its chosen ally.
 - **Study** records a trait. The bestiary also fills in automatically as you fight. Use the arrow keys to browse.
 - **Hazards** cost the active hero’s action. Face an enemy standing on the floor trap or beneath the Weigh House gate and press F.
 - **Turning and fleeing** spend the active hero’s action. To flee you need a clear route. Failed attempts improve your odds. One smoke charge per rest guarantees success with a clear path. A successful escape buys three seconds of protection. Press X again in exploration to return home.
@@ -40,9 +42,11 @@ Pick a foe in the world or on the turn strip, then choose an action on the activ
 | WASD | Move or strafe during exploration |
 | Q / E / R | Turn left, right, or around |
 | Tab or click a foe | Select target |
-| 1–4 / Shift + 1–4 | Active hero’s basic attack / skill by card number |
-| Ctrl + 1–4 / Alt + 1–4 | Switch weapon sets / defend |
-| Space | End Turn: active hero defends or completes a cast |
+| 1 / 2 / 3 / 4 | Active hero’s attack / skill / two-turn cast / Defend, matching the action bar |
+| 1 / 2 with a cast held | Release / cancel the cast |
+| 1–4 while choosing a heal | Pick Brom, Vera or Ash, Orrin, or Nia |
+| 5 or click a weapon name | Switch the active hero’s weapon set. Ctrl + 1–4 switches any hero’s set outside combat |
+| Space | End the turn: the active hero defends or completes a cast |
 | Click two portraits | Swap positions. In combat one must be the active hero. |
 | V or speed button | Cycle enemy turn speed from 1× to 3× |
 | B / L | Bestiary / battle log |

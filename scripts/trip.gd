@@ -142,7 +142,12 @@ func dispose():
 	if cells and is_instance_valid(cells):
 		cells.free()
 	cells = null
-	notes.clear()
+	fx.clear()
+	freeze = 0.
+	shake = 0.
+	thud = 0.
+	kick = 0.
+	hud.position = Vector2.ZERO
 	enemies.clear()
 	caller = null
 	target = null
@@ -185,6 +190,7 @@ func enter(d, p, orientation):
 			spawn(data.kind, data.tile, data.max, 0.)
 			var e = enemies.back()
 			e.merge(data, true)
+			e.ghost = float(e.hp)
 			e.sprite.visible = e.hp > 0
 	else:
 		for i in state.foes.size():
@@ -477,11 +483,17 @@ func drink():
 	if who < 0:
 		return tell("No wounds to mend")
 	potions -= 1
+	var before = hp[who]
 	hp[who] = min(HP[who], hp[who] + 40)
-	sound(660)
+	sound("heal")
+	effect(
+		"card",
+		{"hero": who, "text": "+%d" % (hp[who] - before), "hue": Color.GREEN_YELLOW, "glow": true},
+		1.
+	)
 	tell("Draught   •   " + HEROES[who])
 	if engaged:
-		spend(giver)
+		finish(giver, .35)
 
 
 func roster():
@@ -641,6 +653,8 @@ func _process(dt):
 		notice -= dt
 	if not home and not dialog and not full_map and not sheet and not page and not help:
 		tick(min(dt, .1))
+	else:
+		hud.position = Vector2.ZERO
 	hud.queue_redraw()
 
 
@@ -767,12 +781,11 @@ func trigger_hazard():
 	else:
 		tween.tween_property(hazard, "position:y", .85, .11)
 		tween.tween_property(hazard, "position:y", -.2, .35)
-	sound(92)
+	blow = "Trap"
 	for e in enemies:
 		if e.tile == trigger_tile and e.hp > 0:
 			damage_enemy(e, 42, i, "Trap")
-	if engaged:
-		spend(i)
+	finish(i, .45)
 
 
 func identity(i):

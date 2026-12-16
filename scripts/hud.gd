@@ -7,6 +7,32 @@ const PAPER = Color("fff0ca")
 const CYAN = Color("61f4ef")
 const DARK = Color("101118f5")
 const RED = Color("ef5350")
+const DIM = Color("978a79")
+const HUES = {
+	"axe": Color("ffd98a"),
+	"blade": Color("fff0ca"),
+	"mace": Color("d9c2ff"),
+	"staff": Color("8ff5ee"),
+	"thrust": Color("ffb35c"),
+	"cleave": Color("ffcf6b"),
+	"arrow": Color("fff0ca"),
+	"rain": Color("fff0ca"),
+	"bolt": Color("61f4ef"),
+	"smite": Color("d9c2ff"),
+	"frost": Color("b8ecff"),
+	"flare": Color("ff8a2a"),
+	"trap": Color("ff6a28"),
+	"death": Color("ffd9c9")
+}
+# Melee strokes: start, end and bulge in pixels around the target, then width.
+const STROKES = {
+	"axe": [Vector2(210, -250), Vector2(-180, 220), 90, 30],
+	"blade": [Vector2(-170, -150), Vector2(160, 130), -40, 12],
+	"mace": [Vector2(70, -270), Vector2(-20, 70), 40, 40],
+	"staff": [Vector2(-240, 40), Vector2(230, -40), -70, 20],
+	"thrust": [Vector2(90, 380), Vector2(-10, -40), 0, 16],
+	"cleave": [Vector2(40, -400), Vector2(-40, 300), 60, 60]
+}
 var g
 var font = SystemFont.new()
 var hits = []
@@ -39,7 +65,8 @@ func label(s, x, y, sz = 18, color = PAPER, center = false):
 	var at = Vector2(x, y)
 	if center:
 		at.x -= font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x * .5
-	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 4, Color("101012"))
+	var edge = Color(.063, .063, .07, color.a)
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 4, edge)
 	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, color)
 
 
@@ -76,71 +103,304 @@ func map_box():
 	label(["N", "E", "S", "W"][g.facing], x + 88, 43, 16, PAPER, true)
 
 
-func chip(r, text, cmd, desc, active = true, ink = GOLD):
+func chip(r, text, cmd, desc, active = true, ink = GOLD, sz = 14):
 	var hover = r.has_point(get_local_mouse_position())
 	draw_rect(r, Color("304247") if hover and active else Color("211d20"))
 	draw_rect(r, ink if active else Color("564b43"), false, 1)
-	label(
-		text, r.get_center().x, r.get_center().y + 5, 14, ink if active else Color("978a79"), true
-	)
+	var mid = r.get_center()
+	label(text, mid.x, mid.y + sz * .36, sz, ink if active else DIM, true)
 	if active:
 		button(r, cmd, desc)
 	elif hover:
 		tip = desc
 
 
-func command_bar(base):
-	var p = base - Vector2(0, 84)
-	panel(Rect2(p, Vector2(533, 80)), RED if g.enemy_side else GOLD)
-	var side = "ENEMY TURN"
-	if g.active_hero() >= 0:
-		side = g.HEROES[g.active_hero()].to_upper() + "’S TURN"
-	label(
-		"ROUND %d    /    %s" % [g.round_no, side],
-		p.x + 14,
-		p.y + 25,
-		16,
-		RED if g.enemy_side else CYAN
+# A chip sized to its text. Returns where the next one starts, in either direction.
+func strip(x, y, text, cmd, desc, active = true, ink = GOLD, leftward = false):
+	var w = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 26
+	if leftward:
+		x -= w
+	chip(Rect2(x, y, w, 30), text, cmd, desc, active, ink)
+	return x - 6 if leftward else x + w + 6
+
+
+func bar_rect():
+	var room = size.x - 487.
+	var w = minf(1113., room)
+	return Rect2(18. + (room - w) * .5, size.y - 168., w, 150.)
+
+
+func card_rect(slot):
+	var corner = size - Vector2(451, 207)
+	return Rect2(corner + Vector2(slot % 2 * 219, slot / 2 * 97), Vector2(214, 92))
+
+
+# The active hero's choices in key order. Keys 1–4 and the bar both read this
+# list, so a key always does what its button says.
+func slots():
+	var i = g.active_hero()
+	var list = []
+	if i < 0:
+		return list
+	var e = g.target if g.valid(g.target) else null
+	if g.ally_pick:
+		var instant = g.ally_pick == "mend"
+		for h in 4:
+			var why = g.ally_error(h, instant)
+			list.append(
+				{
+					"title": g.HEROES[h],
+					"sub": "Fallen" if g.hp[h] <= 0 else "%d / %d HP" % [g.hp[h], g.HP[h]],
+					"cmd": ["ally", h],
+					"on": why == "",
+					"tip": why if why else g.ally_pick.capitalize() + " " + g.HEROES[h],
+					"ink": Color.GREEN_YELLOW
+				}
+			)
+		return list
+	if g.channel.has(i):
+		var held = g.channel[i]
+		var aim = "Choose a new target"
+		if i == 3:
+			aim = "Heal 60  •  " + g.HEROES[held.ally]
+		elif i == 1:
+			aim = "54 dmg + splash on the marked tile"
+		elif g.valid(held.target):
+			aim = "%d dmg  •  %s" % [g.cast_estimate(i, held.target), g.NAMES[held.target.kind]]
+		list.append(
+			{
+				"title": "Release " + g.cast_name(i),
+				"sub": aim,
+				"cmd": ["act", i],
+				"on": true,
+				"tip": "Complete the cast   •   Space",
+				"ink": Color("debaff")
+			}
+		)
+		list.append(
+			{
+				"title": "Cancel",
+				"sub": "No refund  •  Act again",
+				"cmd": ["cast", i],
+				"on": true,
+				"tip": "Cancel without refunding the cost",
+				"ink": GOLD
+			}
+		)
+		return list
+	# 1: weapon attack.
+	var why = g.reach_error(i, g.target)
+	var sub = "%d STA" % g.cost(i)
+	var note = g.weapon(i) + "   •   " + g.attack_type(i)
+	if e and not why:
+		sub = "%d dmg%s  •  %s" % [g.estimate(i, e), " ×2" if g.dual(i) else "", sub]
+	if g.dual(i):
+		note += "   •   Two strikes"
+	if g.energy[i] < g.cost(i):
+		sub += "  •  Tired"
+		note += "   •   Low stamina: reduced accuracy and damage"
+	list.append(
+		{
+			"title": g.weapon(i),
+			"sub": sub,
+			"cmd": ["act", i],
+			"on": why == "",
+			"tip": why if why else note,
+			"ink": PAPER,
+			"a": i
+		}
 	)
+	# 2: class skill.
+	var a = i + 4
+	var magic = a >= 6
+	var unit = "MP" if magic else "STA"
+	why = g.reach_error(a, g.target)
+	sub = ["Take the party’s hits", "Power strike", "Frost strike", "Heal 35"][i]
+	note = ["Intercept attacks until Brom’s next turn", sub, sub, "Heal 35 on a chosen ally"][i]
+	if a in [5, 6] and e and not why:
+		sub = "%d dmg" % g.estimate(a, e)
+	if a == 6 and e and e.wind:
+		sub += "  •  Interrupt %d%%" % g.interrupt_odds(i, e)
+	sub += "  •  %d %s" % [g.cost(a), unit]
+	if g.cooldown[i] > 0:
+		why = "Skill recovering"
+		sub = "Ready in %d rd" % g.cooldown[i]
+	elif (g.mana[i] if magic else g.energy[i]) < g.cost(a):
+		why = "Insufficient " + ("mana" if magic else "stamina")
+	elif a == 7 and g.wounded() < 0:
+		why = "No wounds to mend"
+	list.append(
+		{
+			"title": "Guard" if a == 4 else g.ACT[a],
+			"sub": sub,
+			"cmd": ["act", a],
+			"on": why == "",
+			"tip": why if why else note,
+			"ink": CYAN,
+			"a": a
+		}
+	)
+	# 3: two-turn cast.
+	var price = 24 if i < 2 else 28
+	var reach = 6 if i == 2 else i
+	why = "" if i == 3 else g.reach_error(reach, g.target)
+	sub = ["65 dmg", "54 dmg + splash", "86 dmg", "Heal 60"][i]
+	var splash = "54 damage + splash   •   Allies in the area lose 5 HP"
+	note = ["65 damage", splash, "86 fire damage", ""][i]
+	if i in [0, 2] and e and not why:
+		sub = "%d dmg" % g.cast_estimate(i, e)
+	sub += "  •  2 turns  •  %d %s" % [price, "STA" if i < 2 else "MP"]
+	if why:
+		why = "Face a target within reach"
+	if g.cast_cd[g.identity(i)] > 0:
+		why = "Skill recovering"
+		sub = "Ready in %d rd" % g.cast_cd[g.identity(i)]
+	elif i >= 2 and g.charges[i] <= 0:
+		why = "No charges left until the party rests"
+	elif (g.energy[i] if i < 2 else g.mana[i]) < price:
+		why = "Insufficient " + ("stamina" if i < 2 else "mana")
+	list.append(
+		{
+			"title": g.cast_name(i) + (" ×%d" % g.charges[i] if i >= 2 else ""),
+			"sub": sub,
+			"cmd": ["cast", i],
+			"on": why == "",
+			"tip": why if why else "Heal 60 on a chosen ally" if i == 3 else note,
+			"ink": Color("debaff"),
+			"a": -1 if i == 3 else reach,
+			"aim": i == 1
+		}
+	)
+	# 4: defend.
+	list.append(
+		{
+			"title": "Defend",
+			"sub": "Brace  •  Recover stamina",
+			"cmd": ["def", i],
+			"on": true,
+			"tip": "Space   Mitigate damage until next turn and recover extra stamina",
+			"ink": GOLD
+		}
+	)
+	return list
+
+
+func big(r, n, slot, open):
+	var on = slot.on and open
+	var lit = g.pressed == n and g.busy()
+	var hover = r.has_point(get_local_mouse_position())
+	var ink = slot.ink if on or lit else Color("564b43")
+	var fill = Color("17161c")
+	if lit:
+		fill = Color("5a4a2c")
+	elif on:
+		fill = Color("34444a") if hover else Color("262329")
+	draw_rect(r, fill)
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), ink * Color(1, 1, 1, .55))
+	draw_rect(r, ink, false, 2 if on or lit else 1)
+	var key = Rect2(r.position + Vector2(9, 9), Vector2(24, 24))
+	draw_rect(key, ink)
+	var digit = str(n + 1)
+	var dx = font.get_string_size(digit, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * .5
+	draw_string(
+		font,
+		key.get_center() + Vector2(-dx, 6),
+		digit,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		17,
+		Color("15141a")
+	)
+	label(slot.title, r.position.x + 43, r.position.y + 28, 21, PAPER if on or lit else DIM)
+	label(slot.sub, r.position.x + 11, r.position.y + 53, 14, ink if on or lit else Color("7d7468"))
+	if on:
+		button(r, ["press", n], slot.tip)
+		if hover:
+			focus_action = slot.get("a", -1)
+			if slot.get("aim", false) and g.valid(g.target):
+				aim_tile = g.target.tile
+	elif hover:
+		tip = slot.tip
+
+
+# One bar for whoever's turn it is: four large actions, then party-wide moves.
+func action_bar():
+	var r = bar_rect()
+	var p = r.position
+	var i = g.active_hero()
+	var foe = i < 0
+	var fresh = clampf(1. - g.turn_clock / .2, 0., 1.)
+	panel(r, RED if foe else CYAN.lerp(Color.WHITE, fresh))
+	var title = "ENEMY TURN" if foe else g.HEROES[i].to_upper() + "’S TURN"
+	label(title, p.x + 16, p.y + 27, 19, RED if foe else CYAN)
+	var w = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+	label("Round %d" % g.round_no, p.x + 36 + w, p.y + 26, 14, GOLD)
 	var dirs = []
 	for e in g.enemies.filter(g.adjacent):
 		var dir = posmod(g.Cells.DIR.find(e.tile - g.tile) - g.facing, 4)
-		var title = ["Front", "Right", "Rear", "Left"][dir]
-		if not dirs.has(title):
-			dirs.append(title)
-	label("  ·  ".join(dirs), p.x + 351, p.y + 25, 14, GOLD, true)
+		var side = ["Front", "Right", "Rear", "Left"][dir]
+		if not dirs.has(side):
+			dirs.append(side)
+	var threat = "Threat   " + "  ·  ".join(dirs)
+	w = font.get_string_size(threat, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	label(threat, r.end.x - 74 - w, p.y + 26, 14, GOLD if dirs.size() < 2 else RED)
 	chip(
-		Rect2(p + Vector2(476, 8), Vector2(45, 23)),
-		"%d×" % g.speed,
-		["speed"],
-		"V   Enemy animation speed"
+		Rect2(r.end.x - 58, p.y + 8, 46, 23), "%d×" % g.speed, ["speed"], "V   Enemy animation speed"
 	)
-	var x = p.x + 12
-	for v in [[-1, "Left", 67], [2, "180°", 62], [1, "Right", 67]]:
-		chip(
-			Rect2(x, p.y + 36, v[2], 33),
+	if foe:
+		label(g.entry_name(g.current) + " is acting", r.get_center().x, p.y + 88, 24, RED, true)
+		return
+	# While an action plays out, keep showing the bar it was chosen from.
+	var list = g.held if g.busy() and g.held else slots()
+	var open = g.choice()
+	var bw = (r.size.x - 48) / 4.
+	for n in list.size():
+		big(Rect2(p.x + 12 + n * (bw + 8), p.y + 38 + 8 * fresh, bw, 64), n, list[n], open)
+	var y = p.y + 110
+	if g.ally_pick:
+		strip(p.x + 12, y, "Esc   Cancel", ["unpick"], "Choose a different action")
+		return
+	var id = g.identity(i)
+	var other = g.WEAPONS[id][int(not g.alternate[id])]
+	var x = strip(
+		p.x + 12,
+		y,
+		"5   Switch to " + other,
+		["set", i],
+		"Switch weapon set   •   Free once per turn",
+		open and not g.switched.has(i) and not g.channel.has(i)
+	)
+	if i < 2 and not g.channel.has(i):
+		strip(
+			x,
+			y,
+			"Study",
+			["study", i],
+			"Identify a resistance or vulnerability   •   Uses the action",
+			open and g.valid(g.target)
+		)
+	var odds = g.odds()
+	x = strip(
+		r.end.x - 12,
+		y,
+		"X   Flee %d%%" % odds if odds else "Trapped",
+		["flee"],
+		"Attempt escape   •   Uses the active hero’s action" if odds else "No open retreat route",
+		open and odds > 0,
+		GOLD,
+		true
+	)
+	for v in [[1, "E   Turn right"], [2, "R   About-face"], [-1, "Q   Turn left"]]:
+		x = strip(
+			x,
+			y,
 			v[1],
 			["turn", v[0]],
 			"Turn the party   •   Uses the active hero’s action",
-			g.has_turn()
+			open,
+			GOLD,
+			true
 		)
-		x += v[2] + 5
-	var odds = g.odds()
-	chip(
-		Rect2(x, p.y + 36, 123, 33),
-		"Flee %d%%" % odds if odds else "Trapped",
-		["flee"],
-		"X   Attempt escape   •   Uses the active hero’s action" if odds else "No open retreat route",
-		g.has_turn() and odds > 0
-	)
-	chip(
-		Rect2(x + 129, p.y + 36, 168, 33),
-		"End Turn",
-		["end"],
-		"Space   Active hero defends, or completes a pending cast",
-		g.choice(),
-		CYAN
-	)
 
 
 # Initiative strip for the current round. Acted entries dim; the active one glows.
@@ -192,35 +452,67 @@ func turn_order():
 		x += widths[k] + 6
 
 
+# Status cards in formation: front row on top, rear row below.
 func party():
-	var base = size - Vector2(554, 313)
 	if g.engaged:
-		command_bar(base)
+		action_bar()
 	for slot in 4:
 		var i = g.order[slot]
-		var p = base + Vector2(slot % 2 * 269, slot / 2 * 148)
-		var uv = Vector2(1146 + i % 2 * 258, 625 + i / 2 * 150)
-		var r = Rect2(p, Vector2(264, 143))
-		var ready = g.available(i)
+		var r = card_rect(slot)
+		var wince = clampf(g.hurt[i] / .35, 0., 1.)
+		if wince > 0:
+			r.position += Vector2(sin(g.pulse * 90.), cos(g.pulse * 70.)) * 5. * wince
+		var active = g.active_hero() == i
 		var casting = g.channel.has(i)
-		var color = Color("c9a4ff") if casting else (CYAN if ready else GOLD)
-		panel(r, color if not g.engaged or casting or ready else Color("795d49"))
-		if ready or selected == slot:
-			draw_rect(r.grow(-2), PAPER if selected == slot else CYAN, false, 2)
-		var portrait = Rect2(p + Vector2(8, 9), Vector2(76, 84))
+		var color = Color("c9a4ff") if casting else (CYAN if active else GOLD)
+		# The hero whose turn it is steps forward: the card rises, a soft halo
+		# breathes behind it and the others fall back.
+		var arrive = smoothstep(0., 1., g.turn_clock / .16) if active else 0.
+		if active:
+			r.position.y -= 5. * arrive
+			var breath = .5 + .5 * sin(g.pulse * 3.)
+			for ring in 4:
+				var halo = Color(CYAN, (.2 - ring * .045) * (.7 + .3 * breath) * arrive)
+				draw_rect(r.grow(3 + ring * 3), halo, false, 3)
+		var p = r.position
+		panel(r, color if not g.engaged or casting or active else Color("795d49"))
+		if active:
+			draw_rect(r.grow(-4), Color(CYAN, .07))
+			# A flash on arrival, then a steady frame.
+			var flare = clampf(1. - g.turn_clock / .3, 0., 1.)
+			draw_rect(r.grow(-2), CYAN.lerp(Color.WHITE, flare), false, 2)
+		if selected == slot:
+			draw_rect(r.grow(-2), PAPER, false, 2)
+		var portrait = Rect2(p + Vector2(7, 8), Vector2(66, 76))
 		var tint = Color.WHITE if g.hp[i] else Color(.35, .35, .35)
 		if i == 1 and g.ranger:
 			draw_texture_rect(ASH, portrait, false, tint)
 		else:
+			var uv = Vector2(1146 + i % 2 * 258, 625 + i / 2 * 150)
 			art(portrait, Rect2(uv, Vector2(104, 118)), tint)
+		if wince > 0:
+			draw_rect(portrait, Color(1, .1, .05, .5 * wince))
 		button(
 			portrait,
 			["slot", slot],
 			"Select two portraits to swap   •   In combat, the active hero swaps with a partner"
 		)
-		label(g.HEROES[i], p.x + 92, p.y + 25, 18, PAPER)
-		label(str(i + 1), p.x + 244, p.y + 24, 14, GOLD, true)
-		var state = g.attack_type(i)
+		if active:
+			# A lit name plate marks the turn even at a glance.
+			var plate = font.get_string_size(g.HEROES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+			draw_rect(Rect2(p.x + 76, p.y + 8, plate + 9, 21), Color(CYAN, .9 * arrive))
+			draw_string(
+				font,
+				Vector2(p.x + 80, p.y + 24),
+				g.HEROES[i],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1,
+				17,
+				Color("15141a")
+			)
+		else:
+			label(g.HEROES[i], p.x + 80, p.y + 24, 17, PAPER)
+		var state = ""
 		if g.hp[i] <= 0:
 			state = "Fallen"
 		elif g.engaged and g.round_no == 1 and g.surprise < 0:
@@ -231,132 +523,46 @@ func party():
 			state = "Defend"
 		elif i == 0 and g.shield:
 			state = "Guard"
-		elif g.spent.has(i):
-			state = "Spent"
-		label(state, p.x + 198, p.y + 24, 13, color, true)
-		for j in 3 if i >= 2 else 2:
-			var bp = p + Vector2(92, 32 + j * 19)
-			var n = [g.hp[i], g.energy[i], g.mana[i]][j]
-			var total = [g.HP[i], g.max_energy(), 100][j]
-			draw_rect(Rect2(bp, Vector2(163, 15)), Color("382629"))
-			draw_rect(
-				Rect2(bp, Vector2(163. * clampf(n / float(total), 0., 1.), 15)),
-				[Color("ba3439"), Color("548434"), Color("2960ad")][j]
-			)
-			label(
-				["HP", "STA", "MP"][j] + "    %d / %d" % [n, total],
-				bp.x + 81,
-				bp.y + 12,
-				12,
-				PAPER,
-				true
-			)
+		if state:
+			draw_rect(Rect2(p + Vector2(7, 66), Vector2(66, 18)), Color(.06, .06, .08, .86))
+			label(state, p.x + 40, p.y + 80, 12, color, true)
 		if g.venom[i] > 0:
-			label("Venom", p.x + 46, p.y + 25, 14, Color.GREEN_YELLOW, true)
-		var set_name = "Set II" if g.alternate[g.identity(i)] else "Set I"
+			label("Venom", p.x + 40, p.y + 24, 12, Color.GREEN_YELLOW, true)
+		var id = g.identity(i)
 		chip(
-			Rect2(p + Vector2(9, 99), Vector2(57, 34)),
-			set_name,
+			Rect2(p + Vector2(141, 9), Vector2(66, 19)),
+			g.weapon(i),
 			["set", i],
 			(
-				"Switch to "
-				+ g.WEAPONS[g.identity(i)][int(not g.alternate[g.identity(i)])]
-				+ "   •   Free once per turn"
+				"%s   •   %s   •   Click to switch to %s"
+				% [g.weapon(i), g.attack_type(i), g.WEAPONS[id][int(not g.alternate[id])]]
 			),
 			(
 				g.hp[i] > 0
 				and (not g.engaged or (g.ready_for(i) and not g.switched.has(i) and not casting))
-			)
+			),
+			GOLD,
+			12
 		)
-		if casting:
-			chip(
-				Rect2(p + Vector2(70, 99), Vector2(111, 34)),
-				"Complete",
-				["act", i],
-				"Complete " + g.cast_name(i) + (" on " + g.HEROES[g.channel[i].ally] if i == 3 else ""),
-				g.ready_for(i),
-				color
+		for j in 3 if i >= 2 else 2:
+			var bp = p + Vector2(80, 33 + j * 17)
+			var n = [g.hp[i], g.energy[i], g.mana[i]][j]
+			var total = float([g.HP[i], g.max_energy(), 100][j])
+			draw_rect(Rect2(bp, Vector2(127, 14)), Color("382629"))
+			if j == 0:
+				# The pale trail shows what the last hit took.
+				draw_rect(
+					Rect2(bp, Vector2(127. * clampf(g.ghost[i] / total, 0., 1.), 14)), Color("f2e3c4")
+				)
+			draw_rect(
+				Rect2(bp, Vector2(127. * clampf(n / total, 0., 1.), 14)),
+				[Color("ba3439"), Color("548434"), Color("2960ad")][j]
 			)
-			chip(
-				Rect2(p + Vector2(185, 99), Vector2(70, 34)),
-				"Cancel",
-				["cast", i],
-				"Cancel without refunding the cost",
-				g.ready_for(i)
+			label(
+				["HP", "STA", "MP"][j] + "   %d / %d" % [n, total], bp.x + 63, bp.y + 11, 11, PAPER, true
 			)
-		else:
-			for j in 2:
-				var a = i + 4 * j
-				var box = Rect2(p + Vector2(70 + 70 * j, 99), Vector2(66, 34))
-				var reason = g.reach_error(a, g.target)
-				var cd = int(g.cooldown[i]) if j else 0
-				var title = g.ACT[a] if j else g.weapon(i)
-				if a == 4:
-					title = "Guard"
-				if cd:
-					title = "%d rd" % cd
-				var desc = reason if reason else action_tip(a)
-				chip(
-					box,
-					title,
-					["act", a],
-					desc,
-					ready and not cd and not reason,
-					CYAN if j else PAPER
-				)
-				if box.has_point(get_local_mouse_position()) and ready:
-					focus_action = a
-			chip(
-				Rect2(p + Vector2(210, 99), Vector2(45, 34)),
-				"Def",
-				["def", i],
-				"Defend  •  Mitigate damage until next turn and recover extra stamina",
-				ready
-			)
-			var delay = g.cast_cd[g.identity(i)]
-			if i >= 2:
-				var cast_box = Rect2(p + Vector2(10, 67), Vector2(72, 23))
-				chip(
-					cast_box,
-					"%d rd" % delay if delay else g.cast_name(i) + " " + str(g.charges[i]),
-					["cast", i],
-					"2 turns   •   28 MP   •   " + ("86 fire damage" if i == 2 else "Heal 60 on a chosen ally"),
-					ready and g.charges[i] > 0 and delay <= 0,
-					Color("debaff")
-				)
-			else:
-				chip(
-					Rect2(p + Vector2(92, 71), Vector2(78, 20)),
-					"Study",
-					["study", i],
-					"Identify a resistance or vulnerability • 1 action",
-					ready
-				)
-				chip(
-					Rect2(p + Vector2(175, 71), Vector2(80, 20)),
-					"%d rd" % delay if delay else g.cast_name(i),
-					["cast", i],
-					(
-						"2 turns   •   24 stamina   •   "
-						+ (
-							"65 damage"
-							if i == 0
-							else "54 damage + splash   •   Allies in area lose 5 HP"
-						)
-					),
-					ready and delay <= 0
-				)
-				if (
-					ready
-					and Rect2(p + Vector2(175, 71), Vector2(80, 20)).has_point(
-						get_local_mouse_position()
-					)
-				):
-					focus_action = i
-					if i == 1 and g.valid(g.target):
-						aim_tile = g.target.tile
 		if g.channel.has(3) and g.channel[3].ally == i:
-			draw_rect(Rect2(p + Vector2(90, 30), Vector2(167, 19)), Color("debaff"), false, 2)
+			draw_rect(Rect2(p + Vector2(78, 31), Vector2(131, 18)), Color("debaff"), false, 2)
 		if g.ally_pick and g.ally_error(i, g.ally_pick == "mend") == "":
 			draw_rect(r.grow(-1), Color.GREEN_YELLOW, false, 3)
 			button(
@@ -364,8 +570,19 @@ func party():
 				["ally", i],
 				"%s %s   •   %d / %d HP" % [g.ally_pick.capitalize(), g.HEROES[i], g.hp[i], g.HP[i]]
 			)
-		if g.hurt[i] > 0:
+		if g.active_hero() >= 0 and not active and not g.ally_pick:
+			draw_rect(r.grow(2), Color(.03, .03, .05, .36))
+		if wince > 0:
 			draw_rect(r, RED, false, 4)
+		for f in g.fx:
+			if f.kind == "card" and f.hero == i:
+				var u = f.t / f.len
+				var hue = f.hue
+				hue.a = clampf((1. - u) / .3, 0., 1.)
+				if f.get("glow", false):
+					draw_rect(r.grow(2), Color(hue, hue.a * .8), false, 4)
+				var sz = (17 if f.get("small", false) else 26) * (1. + .7 * maxf(0., 1. - f.t / .12))
+				label(f.text, p.x + 144, p.y + 30 - 46 * (1. - pow(1. - u, 3.)), int(sz), hue, true)
 
 
 func screen(pos):
@@ -383,11 +600,13 @@ func enemies():
 		var r = Rect2(ctr.x - 81, y, 162, 12)
 		draw_rect(r.grow(3), Color.BLACK)
 		draw_rect(r, Color("471b1d"))
+		draw_rect(Rect2(r.position, Vector2(162. * e.ghost / e.max, 12)), Color("f2e3c4"))
 		draw_rect(Rect2(r.position, Vector2(162. * e.hp / e.max, 12)), Color("d32c28"))
 		draw_rect(r.grow(1), CYAN if active else GOLD, false, 2)
 		var state = "Preparing…" if e.wind else ("Exposed" if e.exposed else "")
 		if state:
-			label(state, ctr.x, y - 8, 17, CYAN if e.exposed else GOLD, true)
+			var beat = int(17 + 2 * sin(g.pulse * 9.)) if e.wind else 17
+			label(state, ctr.x, y - 8, beat, CYAN if e.exposed else GOLD, true)
 		if e == g.acting:
 			draw_rect(r.grow(5), PAPER, false, 2)
 		if action_focus >= 0 and not g.reach_error(action_focus, e) and action_focus not in [4, 7]:
@@ -401,27 +620,169 @@ func enemies():
 				"%s    Lv %d    %d / %d HP   %s   %s"
 				% [g.NAMES[e.kind], e.kind + 1, e.hp, e.max, state, traits]
 			)
-	for n in g.notes:
-		if g.cells.cam.is_position_behind(n[0]):
+
+
+# Swings, impacts and floating numbers over the dungeon view.
+func effects():
+	var k = size.y / 900.
+	for f in g.fx:
+		if f.kind == "card" or g.cells.cam.is_position_behind(f.pos):
 			continue
-		var p = screen(n[0])
-		var t = 1. - n[2] / .7
-		var hue = [GOLD, Color.ORANGE, CYAN, Color.LAVENDER][n[3]]
-		hue.a = maxf(0, 1 - t * 2)
-		if n[4] in ["Spell", "Ranged"] and t < .28:
-			var origin = Vector2(size.x * (.32 if n[3] == 2 else .66), size.y * .92)
-			draw_line(origin.lerp(p, .25 + t * 2.6), p, hue, 3, true)
-		for j in 13:
-			var ray = Vector2.from_angle(j * TAU / 13 + n[3])
-			draw_line(p + ray * (12 + t * 160), p + ray * (24 + t * 170), hue, 3.)
-		label(
-			str(n[1]),
-			p.x + 40 * n[3] - 60,
-			p.y - 100 + n[2] * 130,
-			32,
-			GOLD if n[3] < 2 else CYAN,
-			true
+		var p = screen(f.pos)
+		var u = f.t / f.len
+		match f.kind:
+			"swing":
+				swing(f, p, k)
+			"burst":
+				burst(f, p, u, k)
+			"num":
+				number(f, p, u, k)
+
+
+# A tapered brush stroke along a curve. It grows from its tail to its head,
+# then the tail catches up as it fades.
+func stroke(a, b, bulge, width, hue, head, fade):
+	var mid = (a + b) * .5 + (b - a).orthogonal().normalized() * bulge
+	var from = int(20 * fade)
+	var to = int(20 * head)
+	for n in range(from, to):
+		var f0 = n / 20.
+		var f1 = (n + 1) / 20.
+		var p0 = a.lerp(mid, f0).lerp(mid.lerp(b, f0), f0)
+		var p1 = a.lerp(mid, f1).lerp(mid.lerp(b, f1), f1)
+		var w = width * pow(sin(PI * (f0 + f1) * .5), .7)
+		draw_line(p0, p1, Color(hue, .85 * (1. - fade)), w, true)
+		draw_line(p0, p1, Color(1, 1, 1, 1. - fade), maxf(1., w * .34), true)
+
+
+func swing(f, p, k):
+	var head = clampf(f.t / maxf(.01, f.w), 0., 1.)
+	var fade = clampf((f.t - f.w) / .24, 0., 1.)
+	var hue = HUES[f.look]
+	if STROKES.has(f.look):
+		var spec = STROKES[f.look]
+		var mirror = Vector2(-1 if f.flip else 1, 1)
+		stroke(
+			p + spec[0] * mirror * k,
+			p + spec[1] * mirror * k,
+			spec[2] * mirror.x * k,
+			spec[3] * k,
+			hue,
+			pow(head, 1.6),
+			fade
 		)
+		return
+	if fade > 0 or f.look == "trap":
+		return
+	var reach = head * head
+	if f.look == "smite":
+		var top = p - Vector2(0, 640 * k)
+		draw_line(top, top.lerp(p, reach), Color(hue, .8), 16 * k, true)
+		draw_line(top, top.lerp(p, reach), Color.WHITE, 5 * k, true)
+		return
+	if f.look == "rain":
+		for n in 6:
+			var end = p + Vector2(n * 54 - 135, n % 2 * 46 - 20) * k
+			var start = end + Vector2(-220, -640) * k
+			var at = start.lerp(end, clampf(reach * 1.3 - n * .05, 0., 1.))
+			draw_line(at - (end - start).normalized() * 70 * k, at, hue, 3 * k, true)
+		return
+	var origin = Vector2(size.x * (.38 if f.hero % 2 == 0 else .52), size.y - 190)
+	var at = origin.lerp(p, reach)
+	var back = (origin - p).normalized()
+	if f.look == "arrow":
+		draw_line(at + back * 150 * k, at, Color(hue, .35), 2 * k, true)
+		draw_line(at + back * 62 * k, at, hue, 4 * k, true)
+		return
+	var radius = (12 + (26 * head if f.look == "flare" else 0.)) * k
+	draw_line(origin.lerp(p, maxf(0., reach - .3)), at, Color(hue, .45), radius * .8, true)
+	draw_circle(at, radius * 2., Color(hue, .28))
+	draw_circle(at, radius, hue)
+	draw_circle(at, radius * .5, Color.WHITE)
+	if f.look == "frost":
+		for n in 4:
+			var spike = Vector2.from_angle(n * TAU / 4 + g.pulse * 9.) * radius * 2.2
+			draw_line(at - spike, at + spike, Color(hue, .8), 2 * k, true)
+
+
+func burst(f, p, u, k):
+	var power = f.power
+	var hue = HUES[f.look]
+	var out = 1. - pow(1. - u, 3.)
+	var big = f.look in ["cleave", "flare", "trap", "death"]
+	if u < .3:
+		var glow = 1. - u / .3
+		var radius = (36 + 90 * u / .3) * power * k * (1.5 if big else 1.)
+		draw_circle(p, radius, Color(1, 1, 1, .45 * glow))
+	draw_arc(p, (26 + 190 * out) * power * k, 0, TAU, 48, Color(hue, 1. - u), 1. + 6. * (1. - u), true)
+	if f.crit or big:
+		draw_arc(p, (40 + 300 * out) * power * k, 0, TAU, 48, Color(1, 1, 1, .7 * (1. - u)), 2., true)
+	var count = int(9 + 7 * power) + (8 if f.crit else 0)
+	for n in count:
+		# The golden angle spreads sparks evenly without a random source.
+		var ray = Vector2.from_angle(n * 2.39996 + f.pos.x)
+		var far = (30 + (120 + n % 5 * 26) * out) * power * k
+		var tip_at = p + ray * far
+		if f.look == "death":
+			tip_at.y += 190 * u * u * k
+		if f.look in ["frost", "death"]:
+			# A raw triangle: shards shrink to nothing, which a polygon cannot.
+			var side = ray.orthogonal() * 7 * k * (1. - u)
+			var ink = Color(hue, 1. - u)
+			draw_primitive(
+				[tip_at + ray * 22 * k * (1. - u), tip_at + side, tip_at - side],
+				[ink, ink, ink],
+				PackedVector2Array()
+			)
+		else:
+			draw_line(tip_at, tip_at + ray * 30 * k * (1. - u), Color(hue, 1. - u), 3 * k, true)
+	if f.crit:
+		for n in 4:
+			var ray = Vector2.from_angle(n * PI * .5 + PI * .25)
+			draw_line(
+				p + ray * 30 * k,
+				p + ray * (60 + 240 * out) * k,
+				Color(1, .95, .6, 1. - u),
+				5 * k * (1. - u),
+				true
+			)
+
+
+func number(f, p, u, k):
+	var power = f.get("power", .5)
+	var crit = f.get("crit", false)
+	var plain = not f.has("hero")
+	var sz = (22. if plain else 30. + 20. * minf(power, 1.6)) * (1.3 if crit else 1.) * k
+	sz *= 1. + .9 * maxf(0., 1. - f.t / .13)
+	var hue = PAPER if plain else (GOLD if f.hero < 2 else CYAN)
+	if crit:
+		hue = Color("fff3a8")
+	hue.a = clampf((1. - u) / .3, 0., 1.)
+	var at = p + Vector2(f.side * 76, -70 - 150 * (1. - pow(1. - u, 3.))) * k
+	if crit:
+		label("CRITICAL", at.x, at.y - sz * .95, int(17 * k), hue, true)
+	label(f.text + ("!" if crit else ""), at.x, at.y, int(sz), hue, true)
+	var mark = f.get("mark", "")
+	if mark:
+		var ink = Color.GREEN_YELLOW if mark in ["Weak", "Exposed"] else Color("a9b6c9")
+		ink.a = hue.a
+		label(mark, at.x, at.y + 22 * k, int(16 * k), ink, true)
+
+
+# Red closes in from the screen edges when the party is hurt.
+func vignette(strength):
+	var c = Color(.85, .04, .02, minf(.75, strength * 1.6))
+	var z = Color(c, 0.)
+	var d = size.y * .26
+	var w = size.x
+	var h = size.y
+	for quad in [
+		[Vector2.ZERO, Vector2(w, 0), Vector2(w, d), Vector2(0, d)],
+		[Vector2(0, h), Vector2(w, h), Vector2(w, h - d), Vector2(0, h - d)],
+		[Vector2.ZERO, Vector2(0, h), Vector2(d, h), Vector2(d, 0)],
+		[Vector2(w, 0), Vector2(w, h), Vector2(w - d, h), Vector2(w - d, 0)]
+	]:
+		draw_polygon(quad, [c, c, z, z])
 
 
 func overlay(title, rows):
@@ -451,8 +812,9 @@ func _draw():
 			confirm_box()
 		return
 	if g.flash > 0:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(.9, .05, .01, g.flash))
+		vignette(g.flash)
 	enemies()
+	effects()
 	if g.expedition:
 		panel(Rect2(16, 16, 343, 72))
 		label("Brine Cells   /   F%d" % (g.depth + 1), 36, 47, 23)
@@ -489,7 +851,7 @@ func _draw():
 		aim_tile = g.channel[1].tile
 	map_box()
 	if aim_tile != null and g.tile in g.blast_area(aim_tile):
-		label("Volley   /   All allies at risk", size.x - 290, size.y - 410, 16, RED, true)
+		label("Volley   /   All allies at risk", size.x - 234, size.y - 222, 16, RED, true)
 	var mid = size.x * .5
 	var text = "WASD   Move      Q / E   Turn      H   Guide"
 	if g.expedition:
@@ -497,7 +859,7 @@ func _draw():
 	if g.engaged:
 		text = "Enemy turn   •   %s" % g.entry_name(g.current)
 		if g.active_hero() >= 0:
-			text = "%s’s turn   •   Choose an action   •   Tab to target" % g.HEROES[g.active_hero()]
+			text = "Keys 1–4 choose an action   •   Tab or click to target"
 		turn_order()
 		if g.round_no == 1:
 			label(g.opener, mid, 48, 18, GOLD, true)
@@ -511,8 +873,8 @@ func _draw():
 		text = "Choose another target and complete, or cancel"
 	if g.ally_pick and not tip:
 		text = "%s   •   Click an ally or press 1–4   •   Esc cancels" % g.ally_pick.capitalize()
-	var at = (size.x - 545) * .5
-	label(text, at, size.y - 38, 18, PAPER, true)
+	var at = (size.x - 451) * .5
+	label(text, at, size.y - (184 if g.engaged else 38), 18, PAPER, true)
 	action_focus = focus_action
 	focus_action = -1
 	if g.done:
@@ -528,12 +890,12 @@ func _draw():
 		overlay(
 			"Brine Cells",
 			[
-				"WASD   Step and strafe      Q / E   Turn      Tab   Cycle target",
-				"Select a foe. On a hero card, click left for attack or right for skill.",
-				"1–4   Attack     Shift + 1–4   Guard, %s, Frost, Mend" % g.ACT[5],
-				"Space   End turn     •     Unused actions defend or finish casting",
-				"Click two portraits to swap     •     R   Turn around",
-				"Set I / II   Switch weapon   •   V  Enemy speed   •   B  Bestiary",
+				"WASD   Step and strafe      Q / E   Turn      R   Turn around",
+				"In combat the bar shows the active hero’s actions. Keys match its buttons.",
+				"1   Attack     2   Skill     3   Cast     4 or Space   Defend     5   Switch weapon",
+				"Holding a cast: 1 or Space releases, 2 cancels     •     Heals: 1–4 picks the ally",
+				"Tab or click   Choose a target     •     Click two portraits to swap places",
+				"Click a weapon name to switch sets   •   V  Enemy speed   •   B  Bestiary",
 				"F   Use stairs, locks, loose walls   •   M   Map   •   P   Potion",
 				"X   Disengage in combat or leave outside combat   •   F5   Save   •   F9   Load",
 				"H or Esc   Close this guide"
@@ -588,8 +950,10 @@ func _gui_input(event):
 				g.move(0, cmd[1])
 			"speed":
 				g.speed = 1 if g.speed == 3 else g.speed + 1
-			"end":
-				g.end_turn()
+			"press":
+				g.press(cmd[1])
+			"unpick":
+				g.ally_pick = ""
 			"flee":
 				g.flee()
 			"smoke":
@@ -600,14 +964,8 @@ func _gui_input(event):
 				g.interact()
 			"drink":
 				g.drink()
-			"def":
-				g.defend(cmd[1])
 			"study":
 				g.study(cmd[1])
-			"cast":
-				g.start_cast(cmd[1])
-			"act":
-				g.act(cmd[1], g.target)
 			"ally":
 				g.pick_ally(cmd[1])
 			"slot":
@@ -619,26 +977,6 @@ func _gui_input(event):
 					g.swap(selected, cmd[1])
 					selected = -1
 		return
-
-
-func action_tip(a):
-	var i = a % 4
-	if a < 4:
-		var text = "%s   •   %s   •   %d STA" % [g.weapon(i), g.attack_type(a), g.cost(a)]
-		if g.dual(i):
-			text += "   •   Two strikes"
-		if g.energy[i] < g.cost(a):
-			text += "   •   Low stamina: reduced accuracy and damage"
-		return text
-	var text = [
-		"Intercept attacks until Brom’s next turn",
-		"Power strike",
-		"Frost strike",
-		"Heal 35 on a chosen ally"
-	][i]
-	if a == 6 and g.target and g.target.wind:
-		text += "    Interrupt %d%%" % g.interrupt_odds(i, g.target)
-	return text + "   •   %d " % g.cost(a) + ("MP" if i >= 2 else "STA")
 
 
 func book():

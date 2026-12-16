@@ -2,6 +2,7 @@ extends Node3D
 
 const Cells = preload("res://scripts/cells.gd")
 const HUD = preload("res://scripts/hud.gd")
+const FLASH = preload("res://scripts/flash.gdshader")
 var HEROES = ["Brom", "Vera", "Orrin", "Nia"]
 const NAMES = ["Crustguard", "Wickling", "Salt Skitter", "Salt Gaoler"]
 var HP = [100, 76, 52, 68]
@@ -40,8 +41,6 @@ var goal_angle = 0.
 var time = 0.
 var loot = false
 var cleared = false
-var notes = []
-var sounds = {}
 var audio = []
 var audio_i = 0
 var flash = 0.
@@ -99,6 +98,103 @@ var retarget = -1
 # "mend" or "grace" while the active healer is choosing an ally.
 var ally_pick = ""
 
+# Presentation. Actions resolve through timed beats so a hit lands on the frame
+# its animation connects, and input waits until the beats run out. Tests turn
+# staging off to resolve every action at once.
+var staged = true
+var beats = []
+var freeze = 0.
+var shake = 0.
+var thud = 0.
+var kick = 0.
+var pulse = 0.
+var turn_clock = 0.
+# Short-lived effects for the HUD: dictionaries with "kind", "t" and "len".
+var fx = []
+var tally = 0
+var blow = ""
+# The bar as it stood when a button was pressed, kept on screen while it plays out.
+var held = []
+var pressed = -1
+var ghost = [100., 76., 52., 68.]
+# Attack looks by weapon, skill or cast: style, wind-up seconds, launch and impact cues.
+const LOOKS = {
+	"Axe": ["axe", .17, "heave", "chop"],
+	"Daggers": ["blade", .11, "swing", "slice"],
+	"Knives": ["blade", .11, "swing", "slice"],
+	"Mace": ["mace", .17, "heave", "thud"],
+	"Staff": ["staff", .14, "swing", "thud"],
+	"Bow": ["arrow", .16, "bow", "thunk"],
+	"Sling": ["arrow", .16, "bow", "thunk"],
+	"Bolt": ["bolt", .2, "zap", "spark"],
+	"Smite": ["smite", .22, "zap", "spark"],
+	"Lunge": ["thrust", .14, "swing", "slice"],
+	"Frost": ["frost", .22, "zap", "shatter"],
+	"Crush": ["cleave", .3, "heave", "boom"],
+	"Volley": ["rain", .34, "bow", "thunk"],
+	"Flare": ["flare", .4, "zap", "boom"],
+	"Trap": ["trap", 0., "heave", "slam"]
+}
+# Synthesised cues: seconds, then layers of [wave, from, to, decay, gain, delay].
+# "s" glides a sine between two pitches. "n" is noise through a low-pass that
+# opens from one setting to the other. Decay 0 swells and fades over the sound.
+const SOUNDS = {
+	"swing": [.17, [["n", .08, .55, 0, .32, 0]]],
+	"heave": [.26, [["n", .04, .3, 0, .42, 0], ["s", 70, 130, 0, .2, 0]]],
+	"whiff": [.2, [["n", .4, .08, 0, .3, 0]]],
+	"slice":
+	[.2, [["n", .85, .5, 30, .65, 0], ["s", 1900, 800, 34, .16, 0], ["s", 190, 60, 24, .7, 0]]],
+	"chop":
+	[.32, [["s", 175, 40, 13, 1., 0], ["n", .45, .2, 24, .8, 0], ["s", 720, 300, 42, .2, 0]]],
+	"thud": [.34, [["s", 125, 34, 11, 1.1, 0], ["n", .18, .08, 18, .8, 0]]],
+	"boom":
+	[.62, [["s", 100, 26, 6, 1.2, 0], ["n", .12, .04, 7, 1., 0], ["n", .7, .3, 32, .5, 0]]],
+	"crit":
+	[
+		.5,
+		[["s", 1320, 1320, 9, .3, 0], ["s", 1987, 1987, 11, .22, 0], ["s", 2640, 2640, 14, .12, 0]]
+	],
+	"clang":
+	[
+		.36,
+		[
+			["s", 523, 523, 15, .4, 0],
+			["s", 1318, 1318, 18, .3, 0],
+			["s", 2141, 2141, 22, .2, 0],
+			["n", .7, .7, 46, .5, 0]
+		]
+	],
+	"bow": [.22, [["s", 430, 160, 20, .6, 0], ["n", .5, .5, 50, .3, 0]]],
+	"thunk": [.24, [["s", 215, 75, 24, .9, 0], ["n", .35, .2, 36, .6, 0]]],
+	"zap": [.26, [["s", 280, 1500, 0, .32, 0], ["n", .7, .7, 0, .16, 0]]],
+	"spark":
+	[.36, [["s", 900, 190, 12, .45, 0], ["n", .6, .3, 16, .5, 0], ["s", 145, 48, 14, .7, 0]]],
+	"shatter":
+	[
+		.42,
+		[
+			["n", .9, .6, 14, .55, 0],
+			["s", 2400, 2100, 18, .14, 0],
+			["s", 3150, 2800, 20, .1, .03],
+			["s", 165, 55, 16, .6, 0]
+		]
+	],
+	"hurt": [.32, [["s", 108, 36, 12, 1.1, 0], ["n", .22, .1, 20, .7, 0]]],
+	"slam":
+	[.6, [["s", 86, 24, 6, 1.3, 0], ["n", .16, .05, 8, 1.1, 0], ["s", 300, 120, 30, .3, 0]]],
+	"growl": [.24, [["n", .1, .22, 0, .38, 0], ["s", 62, 104, 0, .3, 0]]],
+	"die": [.62, [["s", 230, 38, 5, .6, 0], ["n", .3, .05, 6, .7, 0]]],
+	"heal":
+	[.55, [["s", 660, 660, 7, .32, 0], ["s", 990, 990, 7, .28, .09], ["s", 1320, 1320, 8, .2, .18]]],
+	"guard":
+	[.3, [["s", 330, 330, 14, .35, 0], ["s", 495, 495, 14, .28, 0], ["n", .3, .3, 30, .3, 0]]],
+	"tick": [.09, [["s", 880, 880, 60, .22, 0]]],
+	# A soft footfall: heard on every tile, so it stays under everything else.
+	"step": [.11, [["n", .07, .025, 34, .13, 0], ["s", 74, 46, 42, .1, 0]]]
+}
+# Built once and shared: synthesis is too slow to repeat for every new game.
+static var bank = {}
+
 var combat_rng = RandomNumberGenerator.new()
 
 
@@ -118,10 +214,15 @@ func _ready():
 	hud.g = self
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for i in 5:
+	for i in 8:
 		var a = AudioStreamPlayer.new()
 		add_child(a)
 		audio.append(a)
+	if bank.is_empty():
+		build_sounds()
+
+
+static func build_sounds():
 	for freq in [92, 164, 280, 440, 660, 880]:
 		var wave = AudioStreamWAV.new()
 		wave.format = AudioStreamWAV.FORMAT_16_BITS
@@ -135,14 +236,104 @@ func _ready():
 				v += randf_range(-1, 1) * exp(-t * 10)
 			bytes.encode_s16(i * 2, int(v * 5500 * exp(-t * (15 if freq < 400 else 8))))
 		wave.data = bytes
-		sounds[freq] = wave
+		bank[freq] = wave
+	for title in SOUNDS:
+		bank[title] = synth(SOUNDS[title])
 
 
-func sound(f):
+static func synth(recipe):
+	var rate = 22050
+	var count = int(recipe[0] * rate)
+	var mix = PackedFloat32Array()
+	mix.resize(count)
+	for layer in recipe[1]:
+		var from = int(layer[5] * rate)
+		var span = float(count - from)
+		var phase = 0.
+		var low = 0.
+		for n in range(from, count):
+			var u = (n - from) / span
+			var t = (n - from) / float(rate)
+			var level = pow(sin(u * PI), 2.)
+			if layer[3]:
+				level = exp(-t * layer[3]) * minf(1., t * 600.)
+			var v
+			if layer[0] == "n":
+				var open = lerpf(layer[1], layer[2], u)
+				low += (randf_range(-1, 1) - low) * open
+				v = low / sqrt(open)
+			else:
+				# Pitch moves fastest at the start, like a struck drum.
+				phase += TAU * lerpf(layer[1], layer[2], 1. - (1. - u) * (1. - u)) / rate
+				v = sin(phase)
+			mix[n] += v * level * layer[4]
+	var bytes = PackedByteArray()
+	bytes.resize(count * 2)
+	for n in count:
+		var tail = minf(1., (count - n) / 300.)
+		bytes.encode_s16(n * 2, int(tanh(mix[n] * 1.4) * 12000 * tail))
+	var wave = AudioStreamWAV.new()
+	wave.format = AudioStreamWAV.FORMAT_16_BITS
+	wave.mix_rate = rate
+	wave.data = bytes
+	return wave
+
+
+# Named cues vary slightly in pitch so repeated blows never sound identical.
+func sound(f, pitch = 1.):
 	var a = audio[audio_i % audio.size()]
 	audio_i += 1
-	a.stream = sounds[f]
+	a.stream = bank[f]
+	a.pitch_scale = pitch * (randf_range(.94, 1.06) if f is String else 1.)
 	a.play()
+
+
+func effect(kind, data, seconds):
+	data.kind = kind
+	data.t = 0.
+	data.len = seconds
+	fx.append(data)
+
+
+# Run fn after a delay. Without staging it runs now, in the same order.
+func after(delay, fn):
+	if not staged or delay <= 0:
+		fn.call()
+		return
+	var at = 0
+	while at < beats.size() and beats[at][0] <= delay:
+		at += 1
+	beats.insert(at, [delay, fn])
+
+
+func busy():
+	return not beats.is_empty()
+
+
+# A hit-stop holds every due beat so a second blow never lands inside the first.
+func run_beats(dt):
+	for b in beats:
+		b[0] -= dt
+	while beats and beats[0][0] <= 0 and freeze <= 0:
+		beats.pop_front()[1].call()
+
+
+# Freeze the action for a moment and shake the camera.
+func jolt(stop, amount, punch = 0.):
+	if staged:
+		freeze = maxf(freeze, stop)
+		shake = maxf(shake, amount)
+		kick = punch if absf(punch) > absf(kick) else kick
+
+
+# Hold the turn for a beat so the result can be read before play moves on.
+func finish(i, delay):
+	after(delay, pass_turn.bind(i))
+
+
+func pass_turn(i):
+	if engaged:
+		spend(i)
 
 
 func eye():
@@ -176,7 +367,13 @@ func spawn(kind, p, life, x):
 			"alert": false,
 			"turns": 0,
 			"hit": 0.,
-			"strike": 0.,
+			"jolt": 0.,
+			"lunge": -1.,
+			"reach": .26,
+			"heavy": false,
+			"death": 0.,
+			"fell": sprite.position,
+			"ghost": float(life),
 			"step": 1.3,
 			"awake": false,
 			"exposed": 0.,
@@ -271,7 +468,7 @@ func active_hero():
 
 
 func choice():
-	return engaged and not done and motion <= 0 and active_hero() >= 0
+	return engaged and not done and motion <= 0 and active_hero() >= 0 and not busy()
 
 
 func ready_for(i):
@@ -335,6 +532,10 @@ func reset_combat():
 	channel.clear()
 	retarget = -1
 	ally_pick = ""
+	beats.clear()
+	blow = ""
+	held = []
+	pressed = -1
 	shield = 0
 	surprise = 0
 	hud.selected = -1
@@ -479,6 +680,10 @@ func next_turn():
 	acting = null
 	current = null
 	ally_pick = ""
+	blow = ""
+	held = []
+	pressed = -1
+	turn_clock = 0.
 	hud.selected = -1
 	if not engaged or done:
 		return
@@ -519,13 +724,14 @@ func begin_hero(i):
 	tick_venom(i, 4.)
 	if not valid(target):
 		target = facing_target()
+	sound("tick")
 
 
 func begin_enemy(e):
 	enemy_side = true
 	acting = e
 	acted = false
-	wait = .46
+	wait = .36
 
 
 func spend(i):
@@ -548,8 +754,9 @@ func defend(i):
 	turn_error(i)
 	if available(i):
 		guarding[i] = true
-		sound(280)
-		spend(i)
+		sound("guard")
+		effect("card", {"hero": i, "text": "Defend", "hue": Color("61f4ef"), "small": true}, .8)
+		finish(i, .24)
 
 
 func move(step, turn):
@@ -571,7 +778,7 @@ func move(step, turn):
 		if not cells.walkable(dest) or occupied(dest):
 			return tell("Passage blocked")
 		tile = dest
-		sound(92)
+		sound("step")
 		reveal()
 	motion = .23
 	if engaged:
@@ -599,7 +806,7 @@ func swap(a, b):
 	order[b] = i
 	sound(280)
 	if engaged:
-		spend(h)
+		finish(h, .22)
 
 
 func switch_set(i):
@@ -657,7 +864,8 @@ func flee(use_smoke = false):
 	elif combat_rng.randi_range(1, 100) > chance:
 		failures += 1
 		tell("Escape failed   •   Next attempt %d%%" % odds())
-		spend(h)
+		sound("whiff")
+		finish(h, .3)
 		return
 	var path = escape_path()
 	reset_combat()
@@ -773,36 +981,114 @@ func act(a, e = null, ally = -1):
 		cooldown[i] = RECOVERY[i]
 	if expedition:
 		practice(i, e, a)
+	var lead = .1
 	match a:
 		4:
 			shield = 1
 			tell("Brom guards the party")
-			sound(280)
+			sound("guard")
+			effect("card", {"hero": 0, "text": "Guard", "hue": Color("61f4ef"), "small": true}, .8)
 		7:
 			heal(35, ally)
 		_:
-			var damage = (
-				(
-					POWER[identity(i)][int(alternate[identity(i)])]
-					if a < 4
-					else (35 if a == 5 else 26)
-				)
-				+ attack_bonus(i)
-			)
-			damage = maxi(1, ceili(damage * (1. - wear * .002)))
-			if a == 6 and e.wind:
-				if combat_rng.randi_range(1, 100) <= interrupt_odds(i, e):
-					e.wind = 0
-					e.called = true
-					e.exposed = 1
-					tell("Frost   •   Interrupted")
-				else:
-					tell("Interrupt resisted")
-			hit_roll(i, e, damage, low, false, a)
-			if a < 4 and dual(i) and e.hp > 0:
-				hit_roll(i, e, damage, low, true, a)
-	if engaged:
-		spend(i)
+			var damage = base_damage(a)
+			var at = e.sprite.position
+			lead = swing(i, at, look(a))
+			after(lead, land.bind(i, e, damage, low, false, a))
+			if a < 4 and dual(i):
+				after(.16, second.bind(i, e, at, look(a)))
+				lead += .16
+				after(lead, land.bind(i, e, damage, low, true, a))
+	finish(i, lead + .32)
+
+
+func base_damage(a):
+	var i = a % 4
+	var damage = (
+		(POWER[identity(i)][int(alternate[identity(i)])] if a < 4 else (35 if a == 5 else 26))
+		+ attack_bonus(i)
+	)
+	return maxi(1, ceili(damage * (1. - wear * .002)))
+
+
+func look(a):
+	if a == 6:
+		return "Frost"
+	if a == 5 and attack_type(5) == "Melee":
+		return "Lunge"
+	return weapon(a % 4)
+
+
+# The off-hand follows only if the first strike left something standing.
+func second(i, e, at, style):
+	if e.hp > 0:
+		swing(i, at, style, true)
+
+
+# Start an attack animation. Returns the seconds until it connects.
+func swing(i, at, style, flip = false):
+	var spec = LOOKS[style]
+	blow = style
+	effect(
+		"swing",
+		{"look": spec[0], "pos": at, "w": spec[1], "flip": flip, "hero": i},
+		spec[1] + .24
+	)
+	sound(spec[2])
+	return spec[1]
+
+
+# The attack connects. Rolling here keeps the result on the frame of impact.
+func land(i, e, damage, low, offhand, a):
+	if offhand and e.hp <= 0:
+		return
+	if a == 6 and e.wind:
+		if combat_rng.randi_range(1, 100) <= interrupt_odds(i, e):
+			e.wind = 0
+			e.called = true
+			e.exposed = 1
+			tell("Frost   •   Interrupted")
+			effect("num", {"pos": e.sprite.position, "text": "Interrupted", "side": 0}, 1.1)
+		else:
+			tell("Interrupt resisted")
+	hit_roll(i, e, damage, low, offhand, a)
+
+
+func knows(e):
+	return journal.get(e.kind, {}).get("traits", []).has(TRAITS[e.kind])
+
+
+# Type matchups. With sure off, only traits the bestiary already lists apply.
+func versus(e, damage, spell, sure = true):
+	if not sure and not knows(e):
+		return damage
+	if spell and e.kind == 2:
+		return ceili(damage * 1.4)
+	if not spell and e.kind == 0:
+		return ceili(damage * .83)
+	return damage
+
+
+func armored(e, damage, sure = true):
+	if e.kind != 3 or not (sure or knows(e)):
+		return damage
+	return damage * 2 if e.exposed > 0 else ceili(damage * .6)
+
+
+# Damage of a clean main-hand hit, from what the party has learned so far.
+func estimate(a, e):
+	var i = a % 4
+	var damage = base_damage(a)
+	if a < 4 and energy[i] < cost(a):
+		damage = ceili(damage * .45)
+	return armored(e, versus(e, damage, a == 6 or attack_type(a) == "Spell", false), false)
+
+
+func cast_estimate(i, e):
+	var damage = [65, 54, 86, 0][i]
+	if i == 2 and e.kind == 1 and knows(e):
+		damage = 42
+	return armored(e, damage, false)
 
 
 # Heal the chosen ally. A missing or fallen choice falls back to the most wounded.
@@ -810,9 +1096,15 @@ func heal(amount, h = -1, title = "Mend"):
 	if h < 0 or hp[h] <= 0:
 		h = wounded()
 	if h >= 0:
+		var before = hp[h]
 		hp[h] = mini(HP[h], hp[h] + amount)
+		effect(
+			"card",
+			{"hero": h, "text": "+%d" % (hp[h] - before), "hue": Color.GREEN_YELLOW, "glow": true},
+			1.
+		)
 		tell(title + "   •   " + HEROES[h])
-	sound(660)
+	sound("heal")
 
 
 func ally_error(h, instant):
@@ -851,30 +1143,61 @@ func hit_roll(i, e, damage, low, offhand, a):
 		damage = ceili(damage * minf(.95, .52 + training(i) * .02))
 	if combat_rng.randi_range(1, 100) > accuracy:
 		tell(HEROES[i] + "   •   Miss")
+		tally += 1
+		effect("num", {"pos": e.sprite.position, "text": "Miss", "side": tally % 2 * 2 - 1}, .8)
+		sound("whiff")
 		return
-	if combat_rng.randi_range(1, 100) <= (9 if dual(i) else 4):
+	var crit = combat_rng.randi_range(1, 100) <= (9 if dual(i) else 4)
+	if crit:
 		damage = ceili(damage * 1.5)
-	if a == 6 or attack_type(a) == "Spell":
-		if e.kind == 2:
-			damage = ceili(damage * 1.4)
-			record(e, "traits", TRAITS[2])
-	elif e.kind == 0:
-		damage = ceili(damage * .83)
-		record(e, "traits", TRAITS[0])
-	damage_enemy(e, damage, i, attack_type(a))
+	var spell = a == 6 or attack_type(a) == "Spell"
+	var changed = versus(e, damage, spell)
+	var mark = ""
+	if changed != damage:
+		mark = "Weak" if changed > damage else "Resist"
+		record(e, "traits", TRAITS[e.kind])
+	damage_enemy(e, changed, i, attack_type(a), false, crit, mark)
 
 
-func damage_enemy(e, damage, i, kind, area = false):
+func damage_enemy(e, damage, i, kind, area = false, crit = false, mark = ""):
 	if e.kind == 3:
-		damage = damage * 2 if e.exposed > 0 else ceili(damage * .6)
+		mark = "Exposed" if e.exposed > 0 else "Armored"
+		damage = armored(e, damage)
 		record(e, "traits", TRAITS[3])
 	log_event("%s   •   %s   −%d HP" % [HEROES[i], NAMES[e.kind], damage])
 	e.hp = maxi(0, e.hp - damage)
-	e.hit = .16
-	notes.append([e.sprite.position, damage, .7, i, kind])
-	sound([164, 280, 440, 660][i])
-	if e.hp <= 0:
-		e.sprite.hide()
+	var dead = e.hp <= 0
+	var spec = LOOKS.get(blow, LOOKS.Axe)
+	# Heavier blows shake harder, pop bigger numbers and hold the frame longer.
+	var power = clampf(damage / 40., .3, 1.8) * (1.3 if crit else 1.)
+	var at = e.sprite.position
+	e.hit = .34
+	e.jolt = power
+	tally += 1
+	effect("burst", {"look": spec[0], "pos": at, "power": power, "crit": crit}, .42)
+	effect(
+		"num",
+		{
+			"pos": at,
+			"text": str(damage),
+			"mark": mark,
+			"crit": crit,
+			"power": power,
+			"hero": i,
+			"type": kind,
+			"side": tally % 2 * 2 - 1
+		},
+		1.05
+	)
+	sound(spec[3])
+	if crit:
+		sound("crit")
+	jolt(.035 + .045 * power + (.08 if dead else 0.), .014 + .03 * power, .5 * power)
+	if dead:
+		e.death = .6
+		e.fell = at
+		sound("die")
+		effect("burst", {"look": "death", "pos": at, "power": 1.2, "crit": false}, .75)
 		known(e).kills += 1
 		if expedition:
 			on_kill(e)
@@ -913,7 +1236,9 @@ func study(i):
 	if available(i) and valid(target):
 		record(target, "traits", TRAITS[target.kind])
 		tell("Studied   •   " + TRAITS[target.kind])
-		spend(i)
+		effect("num", {"pos": target.sprite.position, "text": TRAITS[target.kind], "side": 0}, 1.4)
+		sound("tick", .7)
+		finish(i, .3)
 
 
 func start_cast(i, ally = -1):
@@ -946,7 +1271,10 @@ func start_cast(i, ally = -1):
 	pay(i, amount, i >= 2)
 	if expedition:
 		practice(i, target, 7 if i == 3 else i)
-	spend(i)
+	var hue = Color("debaff")
+	effect("card", {"hero": i, "text": cast_name(i) + "…", "hue": hue, "small": true}, .9)
+	sound("zap", .6)
+	finish(i, .3)
 
 
 func cancel_cast(i):
@@ -973,6 +1301,9 @@ func volley(center):
 			if hp[i] > 0:
 				wound(i, 5)
 		tell("Volley splash   •   Party −5 HP")
+		sound("hurt")
+		jolt(.05, .03, -.5)
+		thud = 6.
 	for foe in enemies:
 		if foe.hp > 0 and area.has(foe.tile):
 			damage_enemy(foe, 54 if foe.tile == center else 28, 1, "Ranged", true)
@@ -997,18 +1328,28 @@ func progress(i):
 	if i >= 2:
 		charges[i] -= 1
 	cast_cd[identity(i)] = 3
+	var lead = .1
+	if i == 3:
+		heal(60, ally, "Grace")
+	else:
+		# The barrage has no single target, so it falls on the tile itself.
+		var at = cells.world(center) + Vector3.UP * 1.2 if i == 1 else e.sprite.position
+		lead = swing(i, at, cast_name(i))
+		after(lead, release.bind(i, e, center))
+	finish(i, lead + .4)
+
+
+func release(i, e, center):
 	if i == 0:
 		damage_enemy(e, 65, i, attack_type(i))
 	elif i == 1:
 		volley(center)
-	elif i == 3:
-		heal(60, ally, "Grace")
 	else:
 		if e.kind == 1:
 			record(e, "traits", TRAITS[1])
-		damage_enemy(e, 42 if e.kind == 1 else 86, i, "Spell")
-	if engaged:
-		spend(i)
+		damage_enemy(
+			e, 42 if e.kind == 1 else 86, i, "Spell", false, false, "Resist" if e.kind == 1 else ""
+		)
 
 
 # Pursue over open grid cells, including around blind corners.
@@ -1031,7 +1372,16 @@ func pursue(e):
 			frontier.append(n)
 
 
+# The monster rears back and lunges. Damage lands when the lunge connects.
 func strike(e, heavy = false):
+	e.lunge = 0.
+	e.reach = .42 if heavy else .26
+	e.heavy = heavy
+	sound("growl", .75 if heavy else 1.1)
+	after(e.reach, impact.bind(e, heavy))
+
+
+func impact(e, heavy):
 	var dir = posmod(Cells.DIR.find(e.tile - tile) - facing, 4)
 	var slots = [[0, 1], [1, 3], [2, 3], [0, 2]][dir]
 	var choices = []
@@ -1050,6 +1400,8 @@ func strike(e, heavy = false):
 	var victims = choices if heavy else [who]
 	if shield and hp[0] > 0:
 		victims = [0]
+	var worst = 0
+	var blocked = false
 	for h in victims:
 		var damage = (38 if heavy else [17, 10, 11, 22][e.kind]) + (5 if dir else 0)
 		var accuracy = 94
@@ -1060,6 +1412,7 @@ func strike(e, heavy = false):
 				damage = ceili(damage * .35)
 		if combat_rng.randi_range(1, 100) > accuracy:
 			tell(HEROES[h] + " evaded")
+			effect("card", {"hero": h, "text": "Evade", "hue": Color("fff0ca"), "small": true}, .8)
 			continue
 		if combat_rng.randi_range(1, 100) <= 4:
 			damage = ceili(damage * 1.5)
@@ -1073,10 +1426,18 @@ func strike(e, heavy = false):
 			disable_cast(h, "Stun")
 			record(e, "skills", "Stagger")
 		damage = reduce_damage(h, maxi(1, damage))
+		blocked = blocked or guarding.has(h) or (shield and h == 0)
+		worst = maxi(worst, damage)
 		wound(h, damage)
 		tell("%s  •  %s −%d" % [NAMES[e.kind], HEROES[h], damage])
-	e.strike = .31
-	sound(92)
+	if not worst:
+		sound("whiff")
+		return
+	sound("slam" if heavy else "hurt")
+	if blocked:
+		sound("clang")
+	jolt(.13 if heavy else .07, (.03 + worst / 320.) * (1.5 if heavy else 1.), -.8)
+	thud = minf(16., 4. + worst * .3) * (1.4 if heavy else 1.)
 
 
 func disable_cast(i, effect):
@@ -1089,10 +1450,11 @@ func disable_cast(i, effect):
 	tell(HEROES[i] + "   •   " + effect + " cancelled channeling")
 
 
-func wound(i, amount):
+func wound(i, amount, hue = Color("ff6b5e")):
 	hp[i] = maxi(0, hp[i] - amount)
 	hurt[i] = .35
-	flash = .2
+	flash = maxf(flash, clampf(.12 + amount / 110., .16, .42))
+	effect("card", {"hero": i, "text": "−%d" % amount, "hue": hue}, .95)
 	if hp[i] == 0:
 		disable_cast(i, "Fallen")
 		fallen(i)
@@ -1105,7 +1467,7 @@ func tick_venom(h, dt):
 		var old = ceil(venom[h] / 4.)
 		venom[h] = maxf(0, venom[h] - dt)
 		if ceil(venom[h] / 4.) < old:
-			wound(h, 2)
+			wound(h, 2, Color.GREEN_YELLOW)
 
 
 func summon(e):
@@ -1168,7 +1530,7 @@ func enemy_action(e):
 
 # Each monster acts alone on its own initiative.
 func run_enemies(dt):
-	if motion > 0:
+	if motion > 0 or busy():
 		return
 	wait -= dt * speed
 	if wait > 0:
@@ -1176,7 +1538,7 @@ func run_enemies(dt):
 	if not acted:
 		acted = true
 		enemy_action(acting)
-		wait = .55
+		wait = .45
 		return
 	next_turn()
 
@@ -1215,7 +1577,14 @@ func roam(dt):
 
 
 func tick(dt):
+	pulse += dt
+	rumble(dt)
+	# Hit-stop: the world holds still for a few frames while the camera shakes.
+	if freeze > 0:
+		freeze -= dt
+		return
 	time += dt
+	turn_clock += dt
 	motion = max(0, motion - dt)
 	if start_pos != null:
 		var u = smoothstep(0., 1., 1. - motion / .23)
@@ -1224,47 +1593,28 @@ func tick(dt):
 	cells.animate(dt)
 	notice -= dt
 	flash -= dt
-	for n in notes:
-		n[2] -= dt
-	while notes.size() and notes[0][2] <= 0:
-		notes.pop_front()
+	for f in fx:
+		f.t += dt
+	fx = fx.filter(func(f): return f.t < f.len)
 	for i in 4:
 		hurt[i] -= dt
+		# The pale trail on a health bar drains a moment after the hit.
+		if ghost[i] < hp[i]:
+			ghost[i] = hp[i]
+		elif hurt[i] < .1:
+			ghost[i] = maxf(hp[i], ghost[i] - dt * HP[i] * .8)
 		if not engaged:
 			tick_venom(i, dt)
 			energy[i] = minf(max_energy(), energy[i] + dt * 7)
 			mana[i] = minf(100., mana[i] + dt * 4)
+	run_beats(dt * (speed if enemy_side else 1))
 	if engaged:
 		if enemy_side:
 			run_enemies(dt)
 	else:
 		roam(dt)
 	for e in enemies:
-		if e.hp <= 0:
-			continue
-		e.hit -= dt
-		e.strike -= dt
-		var pose = 2 if e.strike > 0 or e.exposed > 0 else (1 if e.wind else 0)
-		e.sprite.texture = cells.frames[e.kind][pose]
-		e.sprite.modulate = (
-			Color(2, .45, .4)
-			if e.hit > 0
-			else (Color(1.4, 1.25, .9) if e == acting else Color.WHITE)
-		)
-		var at = e.pos + Vector3.UP * .025 * sin(time * 3 + e.kind)
-		if not expedition and e.tile == Vector2i(4, 5) and e.kind < 2:
-			var offset = (
-				[-.67, 1.15][e.kind]
-				if enemies[1 - e.kind].tile == e.tile and enemies[1 - e.kind].hp > 0
-				else 0.
-			)
-			var right = cells.cam.global_basis.x
-			at = cells.world(e.tile) + Vector3.UP * at.y + right * offset
-			if e.kind == 1:
-				at -= cells.cam.global_basis.z * .44
-		if e.strike > 0:
-			at += at.direction_to(eye()) * .55 * sin(e.strike * 10)
-		e.sprite.position = e.sprite.position.lerp(at, min(1., dt * 10))
+		pose(e, dt)
 	if not target or target.hp <= 0:
 		cycle()
 	if caller:
@@ -1277,9 +1627,109 @@ func tick(dt):
 		sound(880)
 
 
+func rumble(dt):
+	shake = maxf(0., shake - dt * (.09 + shake * 5.))
+	thud = maxf(0., thud - dt * (14. + thud * 6.))
+	kick = lerpf(kick, 0., minf(1., dt * 11.))
+	var cam = cells.cam
+	cam.h_offset = shake * sin(pulse * 91.)
+	cam.v_offset = shake * .8 * sin(pulse * 113. + 2.)
+	cam.rotation.z = shake * .3 * sin(pulse * 71. + 1.)
+	cam.fov = 62. - 2.4 * kick
+	hud.position = Vector2(sin(pulse * 83.), sin(pulse * 101. + 1.)) * thud
+
+
+# An additive overlay on the sprite. Sprite tints cannot go brighter than the art.
+func glow(e, amount, hue = Color(1., .95, .85)):
+	if amount <= 0:
+		e.sprite.material_overlay = null
+		return
+	if not e.has("aura"):
+		e.aura = ShaderMaterial.new()
+		e.aura.shader = FLASH
+		# Draw after the sprite it covers.
+		e.aura.render_priority = 1
+	e.aura.set_shader_parameter("sheet", e.sprite.texture.atlas)
+	e.aura.set_shader_parameter("tint", hue)
+	e.aura.set_shader_parameter("amount", amount)
+	e.sprite.material_overlay = e.aura
+
+
+# Place and tint one monster: idle bob, wind-up, lunge, recoil and death.
+func pose(e, dt):
+	var sprite = e.sprite
+	if e.hp <= 0:
+		if e.death > 0:
+			# It flares, then sinks and fades.
+			e.death -= dt
+			var k = 1. - maxf(0., e.death) / .6
+			sprite.position = e.fell + Vector3.DOWN * k * k * 1.3
+			sprite.modulate = Color(1., 1. - .5 * k, 1. - .55 * k, 1. - k * k)
+			glow(e, 1.5 * (1. - k * 4.))
+			if e.death <= 0:
+				sprite.hide()
+		return
+	e.hit -= dt
+	if e.ghost < e.hp:
+		e.ghost = e.hp
+	elif e.hit < .1:
+		e.ghost = maxf(e.hp, e.ghost - dt * e.max * .8)
+	var lunging = e.lunge >= 0
+	var frame = 2 if e.exposed > 0 or (lunging and e.lunge > e.reach * .5) else (1 if e.wind else 0)
+	sprite.texture = cells.frames[e.kind][frame]
+	# White-hot on contact, then red while it reels.
+	sprite.modulate = Color.WHITE.lerp(Color(1, .32, .28), clampf(e.hit / .27, 0., 1.))
+	if e.hit > .3:
+		glow(e, 1.2)
+	elif e.wind:
+		# The overlay adds light before tone mapping, so a little goes a long way.
+		glow(e, .05 + .035 * sin(time * 11.), Color(1., .5, .16))
+	else:
+		glow(e, .018 if e == acting else 0., Color(1., .85, .5))
+	var at = e.pos + Vector3.UP * .025 * sin(time * 3 + e.kind)
+	if not expedition and e.tile == Vector2i(4, 5) and e.kind < 2:
+		var offset = (
+			[-.67, 1.15][e.kind]
+			if enemies[1 - e.kind].tile == e.tile and enemies[1 - e.kind].hp > 0
+			else 0.
+		)
+		var right = cells.cam.global_basis.x
+		at = cells.world(e.tile) + Vector3.UP * at.y + right * offset
+		if e.kind == 1:
+			at -= cells.cam.global_basis.z * .44
+	var toward = at.direction_to(eye())
+	var snap = false
+	if lunging:
+		# Rear back, drive forward to connect, then settle.
+		snap = true
+		e.lunge += dt * speed
+		var u = e.lunge / e.reach
+		var d
+		if u < .6:
+			d = -.24 * sin(u / .6 * PI * .5)
+		elif u < 1:
+			d = lerpf(-.24, 1., pow((u - .6) / .4, 2.))
+		else:
+			var back = (e.lunge - e.reach) / .32
+			d = 1. - smoothstep(0., 1., back)
+			if back >= 1:
+				e.lunge = -1.
+		at += toward * d * (1.05 if e.heavy else .72)
+	if e.hit > 0:
+		snap = true
+		var k = e.hit / .34
+		toward.y = 0
+		at -= toward * .42 * e.jolt * k * k
+		at.x += .05 * e.jolt * k * sin(pulse * 95.)
+	sprite.position = at if snap else sprite.position.lerp(at, min(1., dt * 10))
+
+
 func _process(delta):
 	if not help and not done and not page:
 		tick(min(delta, .1))
+	else:
+		# A pause must not leave the interface stuck mid-shake.
+		hud.position = Vector2.ZERO
 	hud.queue_redraw()
 
 
@@ -1314,6 +1764,9 @@ func _input(event):
 		get_tree().reload_current_scene()
 	if done:
 		return
+	# A swing in progress owns the moment. Only targeting and speed stay live.
+	if engaged and busy() and k not in [KEY_TAB, KEY_V]:
+		return
 	match k:
 		KEY_SPACE:
 			end_turn()
@@ -1332,18 +1785,39 @@ func _input(event):
 				done = "Extracted"
 		KEY_V:
 			speed = 1 if speed == 3 else speed + 1
+		KEY_5:
+			if active_hero() >= 0:
+				switch_set(active_hero())
 	for i in 4:
 		if k == [KEY_W, KEY_D, KEY_S, KEY_A][i]:
 			move(i, 0)
 		if k == KEY_1 + i:
-			if ally_pick and not (event.ctrl_pressed or event.alt_pressed or event.shift_pressed):
-				pick_ally(i)
-			elif event.ctrl_pressed:
+			if event.ctrl_pressed:
 				switch_set(i)
-			elif event.alt_pressed:
-				defend(i)
-			else:
-				act(i + (4 if event.shift_pressed else 0), target)
+			elif engaged:
+				press(i)
+
+
+# Keys 1–4 and the action bar read one list, so a key always does what its
+# button says: the active hero's actions, or the allies to choose between.
+func press(n):
+	var list = hud.slots()
+	if not choice() or n >= list.size():
+		return
+	var slot = list[n]
+	if not slot.on:
+		return tell(slot.tip)
+	held = list
+	pressed = n
+	match slot.cmd[0]:
+		"act":
+			act(slot.cmd[1], target)
+		"cast":
+			start_cast(slot.cmd[1])
+		"def":
+			defend(slot.cmd[1])
+		"ally":
+			pick_ally(slot.cmd[1])
 
 
 func on_kill(_enemy):

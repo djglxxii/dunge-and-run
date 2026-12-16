@@ -480,7 +480,7 @@ The party and monsters roam the dungeon in real time. Time passes and monsters k
 
 Combat ends immediately when no hostile monster remains adjacent to the party. Real-time exploration resumes even if alerted reinforcements are approaching. If they reach the party afterward, contact starts a new encounter.
 
-A brief visual and audio cue signals contact. Combat starts automatically without an Engage / Flee prompt. The combat interface shows the enemies involved, threat directions, the initiative order, and the current chance of a successful Disengage. On an adventurer’s turn, the player can act through that adventurer’s character card or attempt to disengage.
+A brief visual and audio cue signals contact. Combat starts automatically without an Engage / Flee prompt. The combat interface shows the enemies involved, threat directions, the initiative order, and the current chance of a successful Disengage. On an adventurer’s turn, the player can act through the action bar or attempt to disengage.
 
 Resolve surprise once at the start of each encounter with a contested roll. Approach direction, awareness, stealth, equipment noise, and whether the target is already alert all influence the outcome. Every combatant then rolls initiative once for the encounter. Adventurers add a random roll to a value derived from Dexterity. Monsters add the same roll to their species’ quickness. All adventurers and monsters share a single turn order, sorted from highest to lowest, which repeats every round.
 
@@ -496,7 +496,7 @@ Each adventurer gets one action on their own turn. Attacking, casting a spell, u
 
 Each enemy gets one action on its own turn, including fast creatures and bosses. Moving into attack range spends that action, so the enemy must wait until its next turn to attack.
 
-Selecting **End Turn** completes the active adventurer’s pending channeling action. Otherwise the adventurer **Defends**, gaining the same benefits as if the player had selected Defend directly.
+Ending the turn with Space completes the active adventurer’s pending channeling action. Otherwise the adventurer **Defends**, gaining the same benefits as if the player had selected Defend directly.
 
 **Defend** reduces incoming damage by a fixed percentage, increases armor, block chance, and evasion, and grants extra stamina recovery. It lasts until that adventurer’s next turn. The same rule applies to every class.
 
@@ -518,7 +518,7 @@ Each status effect defines its own duration.
 
 Adventurers and enemies can use physical and magical abilities that take multiple turns to complete. While an ability is in progress, an opponent can spend its normal action on its own turn to attempt an interrupt.
 
-Starting a multi-turn ability spends one action. On each subsequent turn, channeling automatically reserves the character’s action. The player can use the character card to continue, complete, or cancel the ability in the desired order. Continuing or completing spends the reserved action. A reserved action remains unspent until resolved, so the player can still cancel before selecting End Turn.
+Starting a multi-turn ability spends one action. On each subsequent turn, channeling automatically reserves the character’s action. The player can use the action bar to continue, complete, or cancel the ability in the desired order. Continuing or completing spends the reserved action. A reserved action remains unspent until resolved, so the player can still cancel before ending the turn.
 
 While an enemy channels, show only that it is preparing an ability. Keep the ability name, effect, timing, targets, interruptibility, damage range, and affected tiles hidden, including on hover.
 
@@ -668,9 +668,11 @@ Preserve the look of early 1990s dungeon crawlers while using a richer color pal
 
 ### Dungeon interface
 
-The first-person 3D view fills most of the screen. A compact, ornate party panel in the lower right mirrors the party’s 2×2 formation. The minimap sits in the upper right. Each character card contains its own attack and skill buttons. The bottom center is reserved for contextual hints and feedback.
+The first-person 3D view fills most of the screen. A compact, ornate party panel in the lower right mirrors the party’s 2×2 formation. The minimap sits in the upper right. Character cards report status only: portrait, health, stamina and mana, the weapon in hand, and conditions. Clicking the weapon name switches weapon sets. Contextual hints and feedback sit at the bottom of the view.
 
-During combat, a compact bar appears directly above the 2×2 character cards. It shows the round number and whose turn it is. A strip at the top of the screen lists the round’s initiative order. Party controls include turning left or right, turning 180°, Flee with the current Disengage success chance, and End Turn. The bar disappears when real-time exploration resumes.
+During combat, an action bar runs along the bottom of the screen beside the party panel. It names whose turn it is and offers that adventurer’s four actions as large buttons: weapon attack, class skill, multi-turn ability, and Defend. Keys 1–4 always match the buttons from left to right, so the same key means the same kind of action on every turn. Each button shows its cost and, where it applies, the expected damage against the selected enemy. The estimate counts only the resistances and vulnerabilities the party has already discovered.
+
+The buttons change with the decision at hand. When a heal needs a target they become the four party members. While an ability is held they become Release and Cancel. A smaller row below holds weapon switching, Study, turning left or right, turning 180°, and Flee with the current Disengage success chance. On an enemy’s turn the bar names the acting monster. A strip at the top of the screen lists the round’s initiative order. The bar disappears when real-time exploration resumes.
 
 ### Character panel information
 
@@ -680,7 +682,11 @@ A subtle illuminated border marks the adventurer whose turn it is. Every other a
 
 ### Combat feedback
 
-Enemies act one at a time, with smooth transitions between actions. A subtle highlight identifies the acting enemy. Players can adjust enemy turn animation speed in settings without affecting action order or outcomes.
+Every attack plays out in three beats: a wind-up, the moment of contact, and a short pause before the next turn. Damage, the floating number, and the health bar all change on contact, never before. On a hit the game holds the frame for an instant while the camera shakes and the struck enemy flashes white and recoils. Heavy blows, critical hits, and kills hold longer and shake harder. Health bars keep a pale trail of the damage just taken. A defeated enemy flares, then sinks and fades. Input waits while an action plays out.
+
+Each weapon has its own swing and impact sound: a wide chop for an axe, paired slashes for daggers, a streak for an arrow, a travelling bolt for a spell. Larger hits show larger numbers. Critical hits get their own label, flash, and chime. A hit that reveals a resistance or vulnerability labels it.
+
+Enemies act one at a time. A monster rears back and then lunges, and its blow lands when the lunge connects, so the player sees every attack coming. Damage to the party shakes the screen, reddens its edges, and shows the amount over the wounded adventurer’s card. A subtle highlight identifies the acting enemy. Players can adjust enemy turn animation speed in settings without affecting action order or outcomes.
 
 During combat, enemies display health bars and status icons. Hovering over an enemy reveals its name, level, numerical health, and active status effects. Resistances and vulnerabilities remain hidden until discovered through gameplay. Hovering never reveals additional details about a channeled ability.
 
