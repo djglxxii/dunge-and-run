@@ -101,6 +101,7 @@ Following the example of *Cult of the Lamb*, the map mixes explorable dungeons w
 | Node | What the party encounters |
 | --- | --- |
 | Dungeon | An explorable 3D dungeon ending in a mini-boss |
+| Combat encounter | A single challenging fight in a setting unique to the stop. Victory earns the reward. |
 | Resources or items | Special resources or items the party can collect |
 | Unlock | An opportunity to unlock something new |
 | Recruitment | A potential new party member |
@@ -192,13 +193,15 @@ Once a building opens, the player chooses which of its upgrades to pursue and wh
 
 Keep inventory management simple. The party shares one unlimited inventory. Items stack, sort, and group by category automatically.
 
-Each adventurer has their own equipped gear and three quick-access slots for consumables such as potions and scrolls. During combat, adventurers can use only the consumables equipped in their own quick-access slots.
+Each adventurer has their own equipped gear and two quick-access slots for consumables such as potions and scrolls. During combat, adventurers can use only the consumables equipped in their own quick-access slots.
 
-Outside combat, each empty slot automatically refills from the shared inventory if its assigned consumable is in stock. If the party runs out, the slot keeps its assignment and refills when supplies become available outside combat.
+The prototype starts each adventurer with a Healing Draught and Smoke assigned. Players can change either assignment on the party sheet outside combat. Each slot can be used once per fight. Assigning an item never reserves or duplicates stock. The shared count drops when a hero uses the item.
+
+Outside combat, each used slot automatically refills from the shared inventory if its assigned consumable is in stock. If the party runs out, the slot keeps its assignment and refills when supplies become available outside combat.
 
 ### Equipment slots
 
-Each adventurer has 12 active equipment slots, separate from the three consumable slots. Body armor covers the torso and legs as a single piece.
+Each adventurer has 12 active equipment slots, separate from the two consumable slots. Body armor covers the torso and legs as a single piece.
 
 | Slot | Equipment |
 | --- | --- |
@@ -361,11 +364,13 @@ Each active adventurer earns the full experience point (XP) reward for every mon
 
 Earning enough XP raises an adventurer’s character level up to a maximum of 50. Individual skills continue to improve independently through use.
 
+Levels are rare, and each one is an event. A new party reaches level 2 by defeating the boss of its first dungeon, not before. Each later level takes more XP than the one before it. Most of a dungeon’s XP comes from its boss, so clearing every group on the way speeds a level up without replacing the kill.
+
 Character levels unlock new abilities and additional ability slots. Some equipment requires a minimum level in addition to its size and attribute requirements. Advanced class promotions can require both a minimum character level and proficiency in specific skills.
 
 ### Level-up rewards
 
-Each level automatically increases maximum health, stamina, and mana according to the adventurer’s class. Class-specific abilities unlock at designated levels. Every five levels, starting at level 5, the player can choose one of three randomly offered perks. Eligible perks come from the universal pool and the pools for that adventurer’s race and class. Before choosing, the player can reroll all three offers once for free at each perk milestone.
+Each level automatically increases maximum health, stamina, and mana according to the adventurer’s class. Class-specific abilities unlock at designated levels. Every five levels, starting at level 5, the player can choose one of three randomly offered perks. Because the prototype’s levels are so few, it offers a perk at every level instead. Eligible perks come from the universal pool and the pools for that adventurer’s race and class. Before choosing, the player can reroll all three offers once for free at each perk milestone.
 
 ### Starting classes
 
@@ -409,7 +414,7 @@ Food and drink are optional consumables that can restore resources or grant temp
 
 ### Resource recovery in dungeons
 
-Each combat round, adventurers automatically recover a percentage of their maximum stamina. Attributes modify the recovery rate, fatigue reduces it, and Defend grants a bonus. During exploration, stamina gradually regenerates in real time, whether the party moves or stands still. Victory and Disengage both leave adventurers with their remaining stamina. Mana regenerates automatically only outside combat. Health requires healing and does not regenerate on its own.
+Each combat round, adventurers automatically recover a percentage of their maximum stamina. Attributes modify the recovery rate, fatigue reduces it, and Defend grants a bonus. The per-round recovery is small. Stamina is a budget for one fight, not a pool that refills during it. Victory restores every adventurer’s stamina and mana in full, so each encounter starts from the same budget. Fatigue lowers the maximum over an expedition. Disengage leaves adventurers with their remaining stamina, which then regenerates in real time during exploration. Health requires healing and does not regenerate on its own.
 
 Accumulated injuries lower the maximum health an adventurer can recover until the Infirmary treats those injuries. Spells and consumables can restore health only up to this reduced limit. Single-target healing spells let the player choose which conscious ally receives the heal. Area heals affect every ally in range without a choice. A channeled heal keeps its chosen ally; if that ally falls first, the player chooses again or cancels.
 
@@ -502,9 +507,19 @@ Ending the turn with Space completes the active adventurer’s pending channelin
 
 Weapons differ in damage, stamina cost, accuracy, critical chance, and special properties. There is no attack speed stat. Dual wielding, exceptional abilities, and special equipment can grant additional strikes within a single action.
 
-Basic attacks cost one action and have no cooldown. Weapon type and weight determine the stamina cost. An adventurer with insufficient stamina can still make a basic attack, but accuracy and damage are reduced. This penalty depends on current stamina and is separate from fatigue. The player clicks a character’s weapon to trigger each attack.
+Basic attacks cost one action and have no cooldown. They cost very little stamina and do little damage: they are what an adventurer does while recovering, not how a fight is won. Skills and multi-turn abilities deal several times as much and take a quarter to two fifths of the bar, so a fight allows only a few of them. Weapon type and weight determine the stamina cost. An adventurer with insufficient stamina can still make a basic attack, but accuracy and damage are reduced. This penalty depends on current stamina and is separate from fatigue. The player clicks a character’s weapon to trigger each attack.
 
 Victory immediately resets ability and spell cooldowns. After a successful Disengage, remaining cooldowns stay frozen during exploration and resume counting down in the next encounter. Neither outcome restores spent expedition uses.
+
+### Guard and stagger
+
+Every enemy has a small number of guard pips shown under its health bar. Each hit that lands breaks some. Light weapons break one, heavy weapons and power strikes two, and dedicated guard-breaking abilities and big two-turn abilities three or four. An attack made without enough stamina breaks none.
+
+When the last pip breaks the enemy is staggered. It drops any ability it was preparing, loses its next turn, and takes every hit as a critical until that turn passes. It then recovers with its guard restored. Guard does not come back any other way during a fight, so chipping at a tough enemy is never wasted. Some enemies spend their own guard on their heaviest attacks, which gives the party an opening after weathering one.
+
+Stagger is the one shared answer to a dangerous wind-up. Action buttons show how much guard a hit will break and say when it will finish the job, so the choice between raw damage and setting up a stagger is always visible.
+
+Damage has a small spread, 15% either side of the listed value, and the preview shows the range. A rested attacker always hits. One hit in ten is a critical for double damage.
 
 ### Status effect durations
 
@@ -524,11 +539,11 @@ While an enemy channels, show only that it is preparing an ability. Keep the abi
 
 Once applied, stun and incapacitation cancel both physical and magical channeling. Silence cancels only magical channeling. A resisted effect leaves channeling intact. No additional interrupt roll is required. Ordinary damage alone cannot interrupt channeling.
 
-Each dedicated interrupt ability has a base chance of success. The acting character’s skill level and relevant attributes modify that chance, as does the target’s interrupt resistance. Particularly powerful enemies have higher resistance. Show the final success percentage before the player commits the action. A failed attempt spends the action and leaves the ability in progress.
+The prototype handles interrupts through [guard and stagger](#guard-and-stagger) rather than a roll: breaking a channeling enemy’s guard cancels the ability. The rest of this section describes dedicated interrupt effects such as silence, which remain a later addition. Each dedicated interrupt ability has a base chance of success. The acting character’s skill level and relevant attributes modify that chance, as does the target’s interrupt resistance. Particularly powerful enemies have higher resistance. Show the final success percentage before the player commits the action. A failed attempt spends the action and leaves the ability in progress.
 
 A successful interrupt cancels the pending effect. The interrupted actor loses the actions already spent and the full mana or stamina cost. Only completing a limited-use spell or ability consumes an expedition use. The interrupted ability incurs no cooldown, so the actor can try again next turn if it still meets the requirements.
 
-On their turn, a character can voluntarily cancel channeling and immediately choose another action. Cancellation costs no additional action and refunds none of the original mana or stamina cost.
+On their turn, a character can voluntarily cancel channeling. Cancelling is a sacrifice: it ends that character’s turn and refunds only half of the original mana or stamina cost. It does not consume an expedition use. An interrupt, by contrast, costs the full amount.
 
 Turning or failing a Disengage attempt pauses all party members’ channeling for that round. They keep their progress and can resume on their next turn. A successful Disengage cancels all channeling by the party.
 
@@ -551,6 +566,8 @@ All area-of-effect attacks can harm allies, including spells and explosives. Env
 ## Injury, death, and resurrection
 
 Adventurers can become incapacitated, suffer lasting injuries, or die depending on the circumstances.
+
+In the prototype, a hero who falls during combat stays down until the party wins that encounter. After pending heals resolve, each hero who fell in the fight returns at 1 HP with venom cleared and the Injured condition. Each fall reduces maximum HP by 10, up to a total penalty of 30. The Infirmary clears injuries. Escape and defeat grant no automatic revival, and a hero who entered combat unconscious remains down.
 
 ### Resurrection limits
 
@@ -596,6 +613,8 @@ The bestiary permanently records each discovery by creature type. Hovering over 
 
 Creature size determines how many enemies can share a tile and how much space a creature occupies. Enemies can form ranks so melee fighters protect ranged attackers and spellcasters behind them.
 
+The prototype’s first floors use the simplest version of this. A group shares one tile, moves together, and holds at most four creatures in two ranks of two. Only creatures that can attack from behind are placed in the rear rank, so no member of a group is ever left without a way to act. A rear-rank creature can strike any adventurer and cannot be reached by melee while its front rank stands. The first floor has a lone sentry and pairs. The second adds groups of three, and the third and fourth are mostly groups of three and four. No group is posted within sixteen steps of the stair, and groups are spread apart so one fight does not draw in the next. An ordinary group should take five or six rounds.
+
 The following limits are proposed for playtesting.
 
 | Creature size | Occupancy |
@@ -632,6 +651,8 @@ If enemies or obstacles block every escape route, Disengage is unavailable until
 ### Dungeon size and expedition length
 
 Dungeon size varies with biome progression, difficulty, and node type. The area map shows an estimated dungeon size before the player enters.
+
+Even an introductory dungeon has at least five floors: four generated and one for the boss. Generated floors are large enough that the party walks for a while before it meets anything.
 
 Initial playtesting targets are 15–30 minutes for most ordinary dungeons and 30–45 minutes for larger elite dungeons.
 
@@ -684,7 +705,7 @@ A subtle illuminated border marks the adventurer whose turn it is. Every other a
 
 Every attack plays out in three beats: a wind-up, the moment of contact, and a short pause before the next turn. Damage, the floating number, and the health bar all change on contact, never before. On a hit the game holds the frame for an instant while the camera shakes and the struck enemy flashes white and recoils. Heavy blows, critical hits, and kills hold longer and shake harder. Health bars keep a pale trail of the damage just taken. A defeated enemy flares, then sinks and fades. Input waits while an action plays out.
 
-Each weapon has its own swing and impact sound: a wide chop for an axe, paired slashes for daggers, a streak for an arrow, a travelling bolt for a spell. Larger hits show larger numbers. Critical hits get their own label, flash, and chime. A hit that reveals a resistance or vulnerability labels it.
+Each weapon has its own swing and impact sound: a wide chop for an axe, paired slashes for daggers, a streak for an arrow, a travelling bolt for a spell. Larger hits show larger numbers. Critical hits get their own label, flash, and chime. Breaking an enemy’s guard announces “Staggered” over it with a shattering sound, and the enemy slumps and dims until it recovers. A hit that reveals a resistance or vulnerability labels it.
 
 Enemies act one at a time. A monster rears back and then lunges, and its blow lands when the lunge connects, so the player sees every attack coming. Damage to the party shakes the screen, reddens its edges, and shows the amount over the wounded adventurer’s card. A subtle highlight identifies the acting enemy. Players can adjust enemy turn animation speed in settings without affecting action order or outcomes.
 

@@ -64,7 +64,7 @@ func _initialize():
 	assert(g.active_hero() == 2 and not g.busy())
 	var defend = spot(["press", 3])
 	click(spot(["press", 0]))
-	assert(g.energy[2] == 92 and g.busy() and g.active_hero() == 2)
+	assert(g.energy[2] == 96 and g.busy() and g.active_hero() == 2)
 	click(defend)
 	key(KEY_4)
 	assert(not g.guarding.has(2))

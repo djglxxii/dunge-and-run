@@ -1,4 +1,4 @@
-# Dungeon & Run · The Return Trip
+# Dungeon & Run · The Saltglass Reach
 
 Standalone Godot 4.8 prototype for Windows and Linux. [Design](GAME_DESIGN.md) · [Milestones](DESIGN_PASS.md) · [Art and prompts](docs/ART.md)
 
@@ -8,32 +8,90 @@ Start `build/BrineCells.x86_64` on Linux or `build/BrineCells.exe` on Windows. T
 
 ## First trip
 
-Click the Tavern to recruit Ash for free. Click the Guild Hall to exchange Ash and Vera. Vera fights up close and Ash can fire from either row. Both are optional. Depart with Enter or the lower-right button.
+A new campaign starts with an empty roster. Click the Guild Hall or press **G** to see today’s recruits. The pool always has one adventurer of each class plus one extra, each with a name, race and rolled attributes. Select a recruit to inspect them, then click **Recruit**. Basic recruits are free. Each one takes the next empty place in the party. The Reach map and the party sheet stay closed until all four places are filled.
+
+Any four classes can make a party, including repeats. Combat is built around a balanced group: the Warrior guards, the Rogue and Ranger break guard and hit groups, the Mage breaks guard and reaches the rear rank, and the Cleric heals. Four Warriors will feel the gaps.
+
+Select a hired hero in the Guild Hall to rename them, move them in the marching order, or send them to the bench. Race, portrait, attribute set and three bonus points stay open until that hero’s first expedition. The roster holds eight adventurers. Benched heroes keep their health and can replace anyone in the party between trips. The recruit pool changes whenever a day passes. Press Enter or **Embark** to open the Reach map, then click a lit landmark or press 1 or 2 to travel. Esc returns to Hearthwatch.
+
+![Saltglass Reach routes](docs/reach-map.png)
+
+Retreat keeps both starts available. Revisit the same dungeon to resume where you left off. Switching dungeons or resting regenerates the unfinished floors. Each dungeon remembers its own claimed rewards and practice limits. Defeat the boss and extract with X to commit to a route.
+
+### Brine Cells
 
 1. **The Drowned Lock.** Find the brass key. Walk onto it, then face the north gate from the adjacent square and press F. Stand on the stairs beyond it and press F.
-2. **The Weigh House.** Step on the pressure plate to unseal the north gate. Each generated floor also has a treasure chest and a hidden cell. Look for a small trident plaque in loose masonry along an outside wall. Inspect it with F and press F again to search.
-3. **Gaoler’s Vault.** Watch the hammer. Guard during the wind-up, then hit the Gaoler while its chest is exposed. Collect Breakwater automatically, search earlier floors if desired and press X to extract.
+2. **The Weigh House, the Sluice Rows and the Deep Cells.** On each, step on the pressure plate to unseal the north gate. Groups grow from pairs to threes and fours on the way down. Each generated floor also has a treasure chest and a hidden cell. Look for a small trident plaque in loose masonry along an outside wall. Inspect it with F and press F again to search.
+3. **Gaoler’s Vault**, the fifth floor. Watch the hammer. Guard during the wind-up. The sweep costs the Gaoler half its guard, so break the rest and hit it hard while it is staggered. Collect Breakwater automatically, search earlier floors if desired and press X to extract.
 
 ![In-engine Salt Gaoler](docs/gaoler.png)
 
+### Beacon Stair
+
+Step on the plate on each of four floors to lift the shutter, then climb the north stair with F. Watch for Wicklings behind the front rank. In Twin Lights, break the Wick Keeper’s guard before it lights the second beacon or two Skitters join the fight. Sunstring boosts bow and sling damage. Equip it on the party sheet and switch to a ranged set.
+
+### Choose one stop
+
+Brine Cells leads to **Ore Barge** (eight repair metal immediately) or **Fog Buoy** (a dockside ambush for three draughts). Beacon Stair leads to Fog Buoy or **Stranded Crew**, a shipwreck rescue where a Ranger joins the roster with 100 XP, or waits at the Guild Hall if the roster is full. Both fights begin immediately. Defeat the entire group for 24 gold and 60 XP, then press X to claim the stop reward and unlock Pump House. Escape or defeat resets the fight and leaves both routes open.
+
+### The upper Reach
+
+Each upper dungeon is a single authored floor. Extract with X after completing each objective. The map closes unchosen branches on extraction.
+
+1. **Pump House.** Follow the pipes to the junction. Stagger the Pumpwright before it finishes calling Skitters into the side passages. The reward is Gullhook.
+2. **Glass Kiln or Salt Vault.** The elite Kiln has two Glassworkers. The survivor hits harder. Defeat both to claim Kilnheart (+8 damage). The safer Vault has a slow armored Warden. Break its guard for an opening. Its rewards are a Salt Prism and three gems.
+3. **The Tide Bell.** Watch for the front-row sweep in the flooded belfry. At half health, the Bell Diver spends a turn calling Skitters. Defeat the Diver for the Tide Crown (+10 damage). Extract to complete the area.
+
+![The Bell Diver in the flooded belfry](docs/tide-bell.png)
+
+### Guild and upgrades
+
+Press **G** between trips. Levels come slowly: the second takes 500 XP, most of it from the first dungeon’s boss, and each one after takes 500 more than the last. A level adds 10 health and 2 power, and offers three perks with one free reroll. Select a hero to spend a perk. Building access follows the route milestones below on every path.
+
+| Milestone | Upgrade | Effect |
+| --- | --- | --- |
+| First dungeon | Training Grounds, 65 gold | Benched heroes gain half the active XP awards. |
+| Pump House | Apothecary, 90 gold | Draughts restore 55 HP. |
+| Glass Kiln or Salt Vault | Jeweler, 100 gold | Receive a gem. Spend one gem on a hero’s equipped relic to add two power once. |
+
+![Guild Hall](docs/guild.png)
+
+On the Reach map, press S to cycle automatic salvage. The default keeps all relics. Filters convert new drops up to power 4, up to power 6, or all drops into metal equal to their power. This includes boss drops. Stored and equipped relics stay intact. The Blacksmith spends metal first, repairing five wear per unit, then charges gold for any remainder.
+
 ## Contact and turns
 
-Monsters patrol and pursue in real time, even if you stand still. A hostile creature on an adjacent cardinal tile starts combat. Every hero and monster rolls initiative once, from Dexterity or the monster’s quickness plus a d10, and everyone acts one at a time in that order each round. The strip at the top of the screen shows the order. If either side is surprised, everyone on that side loses round one. Reinforcements roll when they join. You can take as long as you like on each hero’s turn. When the last adjacent enemy falls, exploration resumes immediately. Watch for reinforcements.
+Floors are large, and nothing is posted within sixteen steps of the stair. Lone sentries and groups with a Wickling hold their posts. Other groups patrol the halls around theirs. Any of them pursues in real time once it notices the party, even if you stand still. A hostile creature on an adjacent cardinal tile starts combat. Every hero and monster rolls initiative once, from Dexterity or the monster’s quickness plus a d10, and everyone acts one at a time in that order each round. The strip at the top of the screen shows the order. If either side is surprised, everyone on that side loses round one. Reinforcements roll when they join. You can take as long as you like on each hero’s turn. When the last adjacent enemy falls, exploration resumes immediately. Watch for reinforcements.
+
+The party only sees ahead. An amber arc and arrow in the middle of the view point at any foe standing beside or behind it, with its name. The mark turns orange and pulses faster while that foe acts or prepares something, and a red flare bursts from that side when its blow lands.
 
 ![Turn-based encounter in the Brine Cells](docs/combat.png)
 
-Pick a foe in the world or on the turn strip, then choose an action from the bar at the bottom of the screen. The bar always belongs to the hero whose turn it is, and keys 1–4 match its four buttons: weapon attack, skill, two-turn cast, and Defend. Each button shows its cost and the damage it expects against the selected foe, based on what the bestiary knows. That hero gets one action, then the turn passes. Hover over buttons for details and over enemies for known traits. The party cards beside the bar show status only.
+Pick a foe in the world or on the turn strip, then choose an action from the bar at the bottom of the screen. The bar always belongs to the hero whose turn it is, and keys 1–4 match its four buttons: weapon attack, skill, two-turn cast, and Defend. Each button shows its cost and the damage it expects against the selected foe, based on what the bestiary knows. That hero gets one action, then the turn passes. Hover over buttons for details and over enemies for known traits. The party cards beside the bar show status, weapon sets and two consumable slots per hero.
 
-Attacks take a moment to land. A swing winds up, connects, and leaves a beat before the next turn, and input waits while it plays. Monsters rear back before they lunge. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once on each hero’s own turn. To swap positions, click the active hero’s portrait and a partner’s. The swap spends the active hero’s action and 10 stamina from each hero. The partner keeps their turn.
+Attacks take a moment to land. A swing winds up, connects, and leaves a beat before the next turn, and input waits while it plays. Monsters rear back before they lunge. A rested hero’s attack always lands, within 15% of the damage on its button, and one hit in ten is a critical for double. Short melee attacks require a front position and an adjacent target directly ahead. Change weapon sets for free once on each hero’s own turn. To swap positions, click the active hero’s portrait and a partner’s. The swap spends the active hero’s action and 10 stamina from each hero. The partner keeps their turn.
 
+- **Monster groups** share one tile and fight in two ranks, as the party does. Crustguards and Skitters hold the front rank, two at most. Wicklings stand behind them, where melee cannot reach until the front rank is dead, and strike any hero from there. Bows, slings, bolts, Smite, Frost, Volley and Flare reach the rear rank. Each hero remembers their own target, and a melee hero’s turn never starts aimed at a monster they cannot reach. A Wickling left without a front rank rings its bell and calls two Skitters to stand in front of it.
+- **Guard pips** sit under every monster’s health bar. Each hit breaks some: one for most weapons, two for an axe, mace or Lunge, three for Frost or Flare, four for Crush. Buttons show the amount as ◆ and say BREAK when the hit will finish the job. At zero the monster is **staggered**: it drops whatever it was preparing, loses its next turn, and takes every hit as a critical until it recovers with its guard restored. An exhausted swing breaks no guard.
 - **Defend** reduces incoming damage and restores extra stamina until that hero’s next turn. Space ends the turn: it completes the active hero’s pending cast, or otherwise has them defend.
-- **Guard** lets Brom intercept attacks until Brom’s next turn. **Frost** can interrupt a preparing enemy. Check the chance on the skill before committing. Enemy windups conceal the exact move.
-- **Crush, Volley, Flare, and Grace** use two actions across two turns. While a cast is held, the bar offers only Release and Cancel. Cancelling or being interrupted costs resources but preserves charges. Volley hits the original tile and splashes into the four neighboring tiles, including the party if in range. Check the orange preview on the minimap. Flare and Grace each have three uses per rest.
+- **Guard** lets a Warrior intercept attacks until that Warrior’s next turn. **Frost** breaks three guard, the surest way to stop a monster that is preparing something. Enemy windups conceal the exact move.
+- **Crush, Volley, Flare, and Grace** use two actions across two turns. While a cast is held, the bar offers only Release and Cancel. Cancelling returns half the cost and ends that hero’s turn. Being interrupted costs it all. Both preserve charges. Volley lands in full on its target, wherever Vera can see it, and splashes the rest of that group and the four neighboring tiles, including the party if in range. Check the orange preview on the minimap. Flare and Grace each have three uses per rest.
 - **Mend and Grace** ask you to choose an ally. The bar turns into the four heroes. Click one, click a highlighted card, or press 1–4. Press Escape or the skill again to cancel. Mend cannot target an unhurt ally. Grace can be reserved for anyone conscious and asks again if that ally falls before it completes. Neither revives the fallen. Victory completes a pending Grace on its chosen ally.
-- **Study** records a trait. The bestiary also fills in automatically as you fight. Use the arrow keys to browse.
+- **The bestiary** fills in as you fight, and damage previews use what it has recorded. Use the arrow keys to browse.
 - **Hazards** cost the active hero’s action. Face an enemy standing on the floor trap or beneath the Weigh House gate and press F.
 - **Turning and fleeing** spend the active hero’s action. To flee you need a clear route. Failed attempts improve your odds. One smoke charge per rest guarantees success with a clear path. A successful escape buys three seconds of protection. Press X again in exploration to return home.
-- **Recovery** uses combat rounds for skills and stamina. Mana returns during exploration. Venom continues in real time. Victory clears cooldowns, refunds incomplete offensive casts, and completes pending heals. Escape preserves cooldowns for the next encounter.
+- **Injured.** Heroes who fall during a fight return with 1 HP if the party wins it. Recovery clears their venom. Each fall costs 10 maximum HP, up to 30 total, until the Infirmary treats the injury. Hover over the portrait or open the party sheet to see the penalty. Escape and defeat grant no recovery.
+- **Stamina and mana** start every fight full. A weapon attack costs 2–5 and hits lightly. Skills cost 22–30 and two-turn casts 40, and they do the real damage. A hero gets back only about 5% a round, or about 25% on a round spent defending, so a fight is a budget: decide where the big hits go. Fatigue lowers the size of the bar.
+- **Recovery** uses combat rounds for skills. Venom continues in real time. Victory clears cooldowns, refunds incomplete offensive casts, and completes pending heals. Escape preserves cooldowns for the next encounter.
+
+## Consumable slots
+
+Each hero starts with **Draught** and **Smoke** on their card. The party shares three draughts and one smoke charge at the start. Assignments do not add supplies. The upper-left counts show the remaining party stock.
+
+- Click **Draught** to heal the card’s owner for up to 40 HP, or 55 after the Apothecary upgrade. Press **P** to help the most wounded conscious hero instead.
+- Click **Smoke** during combat to escape through an open path. Rest at the Inn to replenish smoke.
+- Press **I** outside combat, select a hero, then click either slot to cycle through Draught, Smoke and Empty. Every hero, benched or not, remembers their own assignments.
+
+During combat only the active hero can spend a slot. Each slot works once per fight, including when using P. Equipping two draughts allows two uses on separate turns while supplies last. Slots refill automatically outside combat if the party has stock.
 
 ## Controls
 
@@ -43,8 +101,8 @@ Attacks take a moment to land. A swing winds up, connects, and leaves a beat bef
 | Q / E / R | Turn left, right, or around |
 | Tab or click a foe | Select target |
 | 1 / 2 / 3 / 4 | Active hero’s attack / skill / two-turn cast / Defend, matching the action bar |
-| 1 / 2 with a cast held | Release / cancel the cast |
-| 1–4 while choosing a heal | Pick Brom, Vera or Ash, Orrin, or Nia |
+| 1 / 2 with a cast held | Release the cast / cancel it and end the turn |
+| 1–4 while choosing a heal | Pick the hero in party place 1–4 |
 | 5 or click a weapon name | Switch the active hero’s weapon set. Ctrl + 1–4 switches any hero’s set outside combat |
 | Space | End the turn: the active hero defends or completes a cast |
 | Click two portraits | Swap positions. In combat one must be the active hero. |
@@ -54,31 +112,54 @@ Attacks take a moment to land. A swing winds up, connects, and leaves a beat bef
 | F | Interact, use a combat hazard, climb or descend |
 | P | Use a draught on the most wounded conscious adventurer. In combat the active hero gives it and spends their action. |
 | M | Toggle map. Click explored tiles to toggle markers |
-| I | Party sheet. Select 1–4, then Enter outside combat to cycle relics |
+| I | Party sheet. Select 1–4, then click consumable slots or press Enter to cycle relics outside combat |
 | X | Disengage in combat, retreat or extract during exploration |
 | F5 / F9 | Quicksave outside combat / restore quicksave |
 
 ## Recover and retry
 
-Shopping, repairing at the Blacksmith, paying for Infirmary treatment and rotating in Ash preserve the expedition. Re-entry resumes at the last party position. Retreat adds stress, fatigue and wear. The Inn restores the party for free but resets unfinished floors. Injuries reduce maximum health until treated. Loot, practice and XP are limited across resets. Enemy damage, exploration, opened passages and map pins persist until a reset.
+Shopping, repairing at the Blacksmith, paying for Infirmary treatment and changing the party at the Guild Hall preserve the expedition. Re-entry resumes at the last party position. Retreat adds stress, fatigue and wear. The Inn restores the party for free but resets unfinished floors. Injuries reduce maximum health until treated. Loot, practice and XP are limited across resets. Enemy damage, exploration, opened passages and map pins persist until a reset.
 
 The latest automatic checkpoint loads at startup. Checkpoints occur on departure, floor changes, return and settlement transactions. F5 and F9 use a separate quicksave. Saves live under Godot’s user data directory for Dungeon & Run. New seed replaces the active campaign after confirmation. To replay a layout, enter its original numeric seed. Rest changes the layout even with the same campaign seed.
 
+## Combat logs
+
+Press **L** to review recent messages. The game also appends one JSON line per encounter to `combat.jsonl` in the Godot user data directory. The file stays on this computer and survives new seeds and save restores. A normal quit or reload during combat records a partial fight. A crash can lose the active fight.
+
+- Linux uses `~/.local/share/godot/app_userdata/Dungeon & Run/` by default.
+- Windows uses `%APPDATA%\Godot\app_userdata\Dungeon & Run\`.
+
+Each record includes UTC time, dungeon, floor, seed, formation, party stats and gear, enemy identities, initiative, round events, outcome and final party condition. The report counts victories, wipes and escapes. It skips partial fights. Run from the repository with Python 3.
+
+```sh
+python3 tools/combat_report.py
+python3 tools/combat_report.py --last 20 --dungeon "Beacon Stair" --floor 1
+python3 tools/combat_report.py --seed 75349
+```
+
+Downs count falls even when the hero returns at victory. Revivals are recorded separately from healing. Hero damage uses HP actually removed. Per-action values include support and preparation turns. The move table counts individual hits, including off-hand and splash hits. Rolled damage includes overkill. One-hit kills start at maximum enemy HP. HP lost includes venom and friendly fire, which are separate from direct enemy strikes. Enemy counts include alerted reinforcements even if combat ends before they act.
+
+Tests and simulations leave the player log alone. Set `BRINE_LOG_SIM=1` when running the balance simulator to append to `simulation-basic.jsonl` and `simulation-smart.jsonl` in the same directory. Pass either file path as the report's first argument. Move or rename a log between sessions to archive it.
+
 ## Prototype boundaries
 
-This is one three-floor expedition. The campaign map, settlement upgrades and later areas remain future milestones. This build uses a fixed cast, one reserve, two preset weapon sets and one relic slot per adventurer, seeded relic strength, party-wide fatigue and gear condition, and simplified individual practice, XP, injuries and stress. Fallen heroes can recover. Permanent death, afflictions, full equipment slots and advanced class promotions are outside this build. The settlement uses a static illustration with clickable services.
+This build covers one complete area with eight possible routes. Later biomes and campaign carryover remain future milestones. The upper bosses use variants of the existing monster art. Recruiting uses five fixed class kits, one portrait per class, four active positions, an eight-hero roster, two preset weapon sets and one relic slot per adventurer, seeded relic strength, party-wide fatigue and gear condition, and simplified individual practice, XP, injuries and stress. Fallen heroes can recover. Permanent death, afflictions, full equipment slots and advanced class promotions are outside this build. The settlement uses a static illustration with clickable services.
 
 ## Development
 
-Run with Godot 4.8 on PATH. The last two tests need a graphical display. The trip test writes temporary saves under a separate name.
+Run with Godot 4.8 on PATH. Input, town and view need a graphical display. The trip and fork tests use separate temporary saves.
 
 ```sh
 godot --headless --import
 godot --headless -s tests/layout.gd
 godot --headless -s tests/encounter.gd
+godot --headless -s tests/combat_log.gd
 godot --headless -s tests/trip.gd
+godot --headless -s tests/fork.gd
+godot --headless -s tests/reach.gd
 godot --audio-driver Dummy -s tests/input.gd
 godot --audio-driver Dummy -s tests/town.gd
+godot --headless -s tests/balance.gd   # not a test: plays 30 expeditions per route and strategy
 ```
 
 The earlier bell encounter remains a turn-based test fixture. Run `godot --audio-driver Dummy -s tests/view.gd` to capture interface screenshots in the Godot cache directory. To export, install matching engine templates, create a build directory containing an empty .gdignore file and run

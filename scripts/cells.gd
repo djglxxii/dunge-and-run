@@ -143,6 +143,20 @@ func _ready():
 	add_child(cam)
 	cam.current = true
 	lamp = light_at(Vector3.ZERO, Color("b7dbff"), 1.0, 6)
+	for row in 9:
+		frames.append([])
+		for col in 3:
+			frames[row].append(portrait(row, col))
+	var place = floor_state.get("arena", "")
+	if place in ["Fog Buoy", "Stranded Crew"]:
+		env.fog_enabled = false
+		env.glow_enabled = false
+		var scene = Sprite3D.new()
+		scene.texture = preload("res://assets/fog_buoy.png") if place == "Fog Buoy" else preload("res://assets/stranded_crew.png")
+		scene.position.z = -12.
+		scene.pixel_size = 24.6 * tan(deg_to_rad(cam.fov / 2)) / scene.texture.get_height()
+		cam.add_child(scene)
+		return
 	var img = ATLAS.get_image()
 	if img.is_compressed():
 		img.decompress()
@@ -189,13 +203,11 @@ func _ready():
 		decorate()
 	else:
 		bell_chamber()
-	for row in 4:
-		frames.append([])
-		for col in 3:
-			frames[row].append(portrait(row, col))
 
 
 static func portrait(row, col = 0):
+	if row >= 4:
+		row = [1, 0, 1, 0, 3][row - 4]
 	var texture = AtlasTexture.new()
 	if row == 3:
 		var sheet = preload("res://assets/gaoler.png")
@@ -248,7 +260,7 @@ func monster(kind, at):
 	s.texture = frames[kind][0]
 	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	s.pixel_size = [.00645, .0052, .0045, 3.25 / s.texture.get_height()][kind]
+	s.pixel_size = [.00645, .0052, .0045, 3.25 / s.texture.get_height(), .009, .0077, .007, .008, 3.6 / s.texture.get_height()][kind]
 	s.position = at + Vector3.UP * s.texture.get_height() * s.pixel_size * .5
 	var shadow = MeshInstance3D.new()
 	var m = SphereMesh.new()
@@ -340,10 +352,72 @@ func ember(pos):
 	node.mesh = m
 
 
+# Bronze bells over the approach swing before the Diver's front-row sweep.
+var tide_bells = []
+
+
+func tide_bell(pos):
+	var pivot = anchor(pos)
+	tide_bells.append(pivot)
+	var bronze = StandardMaterial3D.new()
+	bronze.albedo_color = Color("cb884c")
+	bronze.metallic = .58
+	bronze.roughness = .34
+	var y = 0.
+	for section in [[.1, .1, .3], [.18, .46, .22], [.46, .52, .66], [.52, .75, .32], [.77, .77, .09], [.12, .12, .25]]:
+		var part = MeshInstance3D.new()
+		var mesh = CylinderMesh.new()
+		mesh.top_radius = section[0]
+		mesh.bottom_radius = section[1]
+		mesh.height = section[2]
+		mesh.radial_segments = 16
+		mesh.material = bronze
+		part.mesh = mesh
+		pivot.add_child(part)
+		part.position.y = -y - section[2] * .5
+		y += section[2]
+	light_at(pos + Vector3.DOWN * 2.2, AMBER, 3., 4.)
+
+
+func bell_warning(wind):
+	for bell in tide_bells:
+		bell.rotation.z = .5 * sin(clock * 5.) if wind else .035 * sin(clock * 1.3)
+
+
 func decorate():
 	var depth = floor_state.level
-	if depth < 2:
-		var pos = world(Vector2i(7, 12))
+	var beacon = floor_state.get("beacon", false)
+	var place = floor_state.get("arena", "")
+	if place:
+		var hue = {"Pump House": Color("59f4bd"), "Glass Kiln": Color("ff5820"),
+			"Salt Vault": Color("a4cfff"), "The Tide Bell": Color("26d2ff")}[place]
+		materials[5].emission = hue
+		for y in [4, 7, 10, 12]:
+			light_at(world(Vector2i(7, y)) + Vector3.UP * 2.5, hue, 5, 9)
+		for side in [-1, 1]:
+			for y in range(2, 13):
+				var at = world(Vector2i(7, y)) + Vector3(side * 1.56, 0, 0)
+				match place:
+					"Pump House":
+						for h in [.32, 3.8]:
+							block(self, at + Vector3.UP * h, Vector3(.25, .25, SIDE), 4)
+					"Glass Kiln":
+						block(self, at, Vector3(.22, .1, SIDE), 5)
+					"Salt Vault":
+						if y % 2 == 0:
+							salt(at)
+					"The Tide Bell":
+						if y in [4, 7, 10]:
+							tide_bell(at + Vector3.UP * 4.6)
+		if place == "The Tide Bell":
+			var water = StandardMaterial3D.new()
+			water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			water.albedo_color = Color(.02, .34, .44, .46)
+			water.roughness = .12
+			block(self, world(Vector2i(7, 7)) + Vector3.UP * .06, Vector3(14 * SIDE, .02, 14 * SIDE), 1).material_override = water
+	var designed = floor_state.get("boss", depth == 2 and not floor_state.has("start"))
+	if not designed:
+		var pos = world(floor_state.get("start", Vector2i(7, 13)) + Vector2i.UP)
 		arch(pos)
 		for x in [-1.6, 1.6]:
 			torch(pos + Vector3(x, 1.64, .23), 0)
@@ -356,7 +430,7 @@ func decorate():
 				continue
 			var pos = world(p)
 			if (x + 2 * y) % 7 == 0:
-				light_at(pos + Vector3.UP * 2.8, SEA, 2.5, 8)
+				light_at(pos + Vector3.UP * 2.8, AMBER if beacon else SEA, 2.5, 8)
 			if (x * 3 + y) % 8 == 0 or (y == 11 and x == 7):
 				for i in 4:
 					if not walkable(p + DIR[i]):
@@ -371,7 +445,7 @@ func decorate():
 				and y % 3 == 0
 			):
 				arch(pos)
-	if depth == 2:
+	if designed and not place:
 		for x in [6, 8]:
 			for y in [3, 5]:
 				var c = world(Vector2i(x, y))
@@ -396,11 +470,12 @@ func decorate():
 		match kind:
 			"up", "down":
 				a.rotation.y = PI if kind == "up" else 0.
+				var ascending = (kind == "up") != beacon
 				for i in 8:
-					var h = .08 + .14 * (i if kind == "up" else 7 - i)
+					var h = .08 + .14 * (i if ascending else 7 - i)
 					block(a, Vector3(0, h / 2, -.4 - i * .18), Vector3(2.6, h, .18), 1)
 				block(a, Vector3(0, 2.3, -1.7), Vector3(2, 1.95, .12), 2)
-				stamp(a, "ASCEND" if kind == "up" else "DESCEND", 2.12)
+				stamp(a, "ASCEND" if ascending else "DESCEND", 2.12)
 			"key":
 				block(a, Vector3(0, .5, 0), Vector3(.75, 1, .75), 1)
 				block(a, Vector3(0, 1.35, 0), Vector3(.085, .64, .09), 5)
@@ -430,7 +505,7 @@ func decorate():
 				block(a, Vector3(0, 1.6, 1.76), Vector3(1.2, 1.2, .05), 2)
 				for y in [.3, 2.8, 3.95]:
 					block(a, Vector3(0, y, 1.78), Vector3(3.6, .16, .09), 4)
-				stamp(a, "KEY REQUIRED" if depth == 0 else "SEALED", 2.5, 1.84)
+				stamp(a, "SHUTTER" if beacon else ("KEY REQUIRED" if depth == 0 else "SEALED"), 2.5, 1.84)
 		a.add_child(_glow(AMBER if kind in ["chest", "key", "door"] else SEA))
 
 

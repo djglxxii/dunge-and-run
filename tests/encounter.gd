@@ -136,14 +136,15 @@ func _initialize():
 	g.act(4)
 	until_hero(2)
 	check(
-		g.round_no == 2 and g.channel.has(2) and g.ready_for(2) and g.mana[2] == 72,
+		g.round_no == 2 and g.channel.has(2) and g.ready_for(2) and g.mana[2] == 60,
 		"Guard protects a reserved cast until Brom’s next turn"
 	)
 	g.cancel_cast(2)
 	check(
-		g.available(2) and g.mana[2] == 72 and g.charges[2] == 3,
-		"Cancel preserves action and charge only"
+		not g.channel.has(2) and g.active_hero() != 2 and g.mana[2] == 80 and g.charges[2] == 5,
+		"Cancel keeps the charge and returns half the mana, but costs the turn"
 	)
+	until_hero(2)
 	g.start_cast(2)
 	g.hp[3] = 8
 	until_hero(3)
@@ -152,7 +153,7 @@ func _initialize():
 	g.damage_enemy(g.enemies[0], 999, 0, "Melee")
 	g.damage_enemy(g.enemies[1], 999, 1, "Melee")
 	check(
-		not g.engaged and g.mana[2] == 72 and g.hp[3] == 68 and g.charges[3] == 2,
+		not g.engaged and g.mana[2] == 100 and g.hp[3] == 68 and g.charges[3] == 4,
 		"Victory refunds offense and completes heals"
 	)
 	check(g.queue.is_empty() and g.active_hero() < 0, "Victory clears the initiative order")
@@ -166,7 +167,7 @@ func _initialize():
 	fresh([1, 0, 2, 3])
 	g.act(1, g.target)
 	check(
-		g.energy[1] == 82 and g.spent.has(1) and g.active_hero() == 0,
+		g.energy[1] == 96 and g.spent.has(1) and g.active_hero() == 0,
 		"Dual wield spends both costs in one action"
 	)
 	g.energy[0] = 0
@@ -214,11 +215,32 @@ func _initialize():
 	g.end_turn()
 	g.end_turn()
 	check(
-		g.charges[2] == 2 and not g.guarding.has(2) and not g.channel.has(2) and g.active_hero() == 1,
+		g.charges[2] == 4 and not g.guarding.has(2) and not g.channel.has(2) and g.active_hero() == 1,
 		"End Turn completes a reserved action exactly once"
 	)
 
 	fresh()
+	check(
+		g.rear(g.enemies[1]) and not g.rear(g.enemies[0]) and g.facing_target() == g.enemies[0],
+		"A Wickling shelters behind the front rank of its group"
+	)
+	check(
+		g.reach_error(0, g.enemies[1]) != "" and g.reach_error(2, g.enemies[1]) == "",
+		"Melee cannot reach the rear rank but ranged attacks can"
+	)
+	for h in 4:
+		g.end_turn()
+	advance(3)
+	check(
+		g.enemies[1].wind == 0 and g.enemies.size() == 2,
+		"A guarded Wickling attacks instead of ringing for help"
+	)
+	fresh()
+	g.damage_enemy(g.enemies[0], 999, 0, "Melee", true)
+	check(
+		not g.rear(g.enemies[1]) and g.reach_error(0, g.enemies[1]) == "",
+		"With the front rank dead the rear rank is exposed"
+	)
 	for i in 400:
 		if g.enemies.size() == 4:
 			break
@@ -226,10 +248,14 @@ func _initialize():
 			g.end_turn()
 		else:
 			advance(.25)
-	check(g.enemies.size() == 4, "Bell calls reinforcements")
+	check(g.enemies.size() == 4, "An unguarded Wickling calls two guards to its front rank")
+	check(
+		g.rear(g.enemies[1]) and g.enemies[2].band == g.enemies[1].band,
+		"The guards join its group and it steps behind them"
+	)
 	g.enlist()
 	check(
-		g.queue.filter(func(x): return x.has("foe")).size() == 4 and sorted(g.queue),
+		g.queue.filter(func(x): return x.has("foe")).size() == 3 and sorted(g.queue),
 		"Reinforcements roll initiative and join the order"
 	)
 	until_hero(0)
@@ -248,13 +274,13 @@ func _initialize():
 	check(g.channel.has(0), "Silence leaves physical channeling intact")
 	g.disable_cast(0, "Stun")
 	check(
-		not g.channel.has(0) and g.energy[0] == 76 and g.cooldown[0] == 0,
+		not g.channel.has(0) and g.energy[0] == 60 and g.cooldown[0] == 0,
 		"Stun interrupts without a second roll"
 	)
 	g.start_cast(2)
 	g.disable_cast(2, "Silence")
 	check(
-		not g.channel.has(2) and g.charges[2] == 3 and g.mana[2] == 72,
+		not g.channel.has(2) and g.charges[2] == 5 and g.mana[2] == 60,
 		"Silence cancels magic without consuming a charge"
 	)
 
@@ -264,7 +290,7 @@ func _initialize():
 	until_hero(2)
 	g.move(0, 2)
 	advance(.3)
-	check(g.channel.has(2) and g.charges[2] == 3 and g.active_hero() == 0, "Turning suspends a cast")
+	check(g.channel.has(2) and g.charges[2] == 5 and g.active_hero() == 0, "Turning suspends a cast")
 	g.flee(true)
 	check(
 		not g.channel and g.smoke == 0 and not g.engaged,
@@ -277,8 +303,9 @@ func _initialize():
 	until_hero(1)
 	var health = g.hp.duplicate()
 	g.progress(1)
+	var left = g.enemies[0].hp
 	check(
-		g.hp[0] == health[0] - 5 and g.enemies[0].hp == 131,
+		g.hp[0] == health[0] - 5 and left >= 150 - 58 and left <= 150 - 43 and g.enemies[0].guard == 4,
 		"Volley hits original tile and adjacent allies"
 	)
 
@@ -290,8 +317,13 @@ func _initialize():
 	g.progress(2)
 	check(g.retarget == 2 and g.channel.has(2), "Dead target requires a new selection")
 	g.select_target(g.enemies[1])
+	g.enemies[1].hp = 100
 	g.progress(2)
-	check(g.enemies[1].hp == 16 and g.charges[2] == 2, "Retargeted Flare respects fire resistance")
+	left = g.enemies[1].hp
+	check(
+		left >= 100 - 45 and left <= 100 - 33 and g.charges[2] == 4,
+		"Retargeted Flare respects fire resistance"
+	)
 
 	fresh([3, 0, 1, 2])
 	g.hp[0] = 50
@@ -314,7 +346,7 @@ func _initialize():
 	)
 	g.pick_ally(0)
 	check(
-		g.hp[0] == 85 and g.hp[1] == 20 and g.mana[3] == 84 and g.active_hero() == 0,
+		g.hp[0] == 85 and g.hp[1] == 20 and g.mana[3] == 78 and g.active_hero() == 0,
 		"Mend heals the chosen ally, not the most wounded"
 	)
 
@@ -323,14 +355,14 @@ func _initialize():
 	check(g.ally_pick == "grace" and not g.channel.has(3), "Grace waits for an ally choice")
 	g.pick_ally(0)
 	check(
-		g.channel.has(3) and g.channel[3].ally == 0 and g.mana[3] == 72 and g.active_hero() == 0,
+		g.channel.has(3) and g.channel[3].ally == 0 and g.mana[3] == 60 and g.active_hero() == 0,
 		"Grace can reserve a heal for an unhurt ally"
 	)
 	until_hero(3)
 	g.hp[0] = 30
 	g.hp[1] = 10
 	g.progress(3)
-	check(g.hp[0] == 90 and g.hp[1] == 10 and g.charges[3] == 2, "Grace heals its chosen ally")
+	check(g.hp[0] == 90 and g.hp[1] == 10 and g.charges[3] == 4, "Grace heals its chosen ally")
 
 	fresh([3, 0, 1, 2])
 	g.start_cast(3)
@@ -346,17 +378,165 @@ func _initialize():
 	g.pick_ally(0)
 	check(g.hp[0] == 100 and not g.channel.has(3), "Grace completes on the new ally")
 
-	var outcomes = {}
-	for attempt in 24:
-		fresh([2, 0, 1, 3])
+	# Guard and stagger.
+	fresh([2, 0, 1, 3])
+	var bell = g.enemies[1]
+	bell.wind = 1
+	check(bell.guard == 4 and not bell.reel, "Monsters start with their guard up")
+	bell.guard = 3
+	g.act(6, bell)
+	check(
+		bell.guard == 0 and bell.reel and bell.wind == 0 and bell.called,
+		"Breaking a monster’s guard staggers it and cancels its wind-up"
+	)
+	var span = g.estimate(0, bell)
+	check(span == [18, 24], "Every hit on a staggered monster is a critical")
+	until_hero(2)
+	check(
+		not bell.reel and bell.guard == 4 and g.enemies.size() == 2,
+		"A staggered monster spends its turn recovering instead of acting"
+	)
+
+	fresh()
+	var shell = g.enemies[0]
+	g.act(0, shell)
+	check(shell.guard == 4, "An axe breaks two guard")
+	g.act(1, shell)
+	check(shell.guard <= 3, "Each dagger strike that lands breaks one")
+	shell.guard = 2
+	g.energy[2] = 100
+	g.act(2, shell)
+	check(shell.guard == 1 and not shell.reel, "A bolt breaks one")
+	g.hp[0] = 50
+	g.act(7)
+	g.pick_ally(0)
+	until_hero(0)
+	shell.guard = 2
+	g.energy[0] = 2
+	g.act(0, shell)
+	check(shell.guard == 2, "An exhausted swing breaks no guard")
+	shell.guard = 1
+	shell.hp = 96
+	g.act(1, shell)
+	check(shell.reel, "Guard stays worn down until it breaks")
+	g.flee(true)
+	check(shell.guard == 6 and not shell.reel, "Guard is restored when the fight ends")
+
+	fresh()
+	g.spawn(3, Vector2i(3, 6), 405, 0.)
+	var boss = g.enemies.back()
+	boss.awake = true
+	check(g.armored(boss, 100) == 60, "The Gaoler’s armour blunts hits while its guard holds")
+	g.arrive(boss, true)
+	check(boss.guard == 4, "A heavy sweep costs the monster guard")
+	g.chip(boss, 4)
+	check(boss.reel and g.armored(boss, 100) == 100, "A staggered Gaoler loses its armour")
+
+	var clean = true
+	var seen_damage = {}
+	for attempt in 40:
+		fresh()
 		g.combat_rng.seed = attempt
-		var bell = g.enemies[1]
-		bell.wind = 1
-		g.act(6, bell)
-		outcomes[bell.wind] = true
-		if outcomes.size() == 2:
-			break
-	check(outcomes.size() == 2, "Interrupt can succeed or fail")
+		span = g.estimate(0, g.enemies[0])
+		life = g.enemies[0].hp
+		g.act(0, g.enemies[0])
+		var took = life - g.enemies[0].hp
+		seen_damage[took] = true
+		var normal = took >= span[0] and took <= span[1]
+		clean = clean and (normal or (took >= span[0] * 2 and took <= span[1] * 2))
+	check(clean, "A rested attack always lands, inside the previewed range or as a critical")
+	check(seen_damage.size() >= 5, "Damage varies from hit to hit")
+	var struck = true
+	for attempt in 30:
+		fresh()
+		g.combat_rng.seed = attempt
+		hp = g.hp.duplicate()
+		g.impact(g.enemies[0], false)
+		struck = struck and g.hp != hp
+	check(struck, "A monster’s blow always lands on a hero who is not defending")
+
+	# Groups: monsters that share a tile fight in two ranks like the party.
+	fresh([1, 0, 2, 3])
+	var wall = g.enemies[0]
+	var ringer = g.enemies[1]
+	g.spawn(2, wall.tile, 22)
+	var biter = g.enemies[2]
+	biter.awake = true
+	check(
+		biter.band == wall.band and not g.rear(biter) and g.rear(ringer),
+		"A monster spawned onto an occupied tile joins that group’s front rank"
+	)
+	g.select_target(ringer)
+	g.start_cast(1)
+	until_hero(1)
+	var before = [wall.hp, ringer.hp, biter.hp]
+	g.progress(1)
+	var lost = [before[0] - wall.hp, before[1] - ringer.hp, before[2] - biter.hp]
+	check(
+		lost[1] >= 39 and lost[1] <= 53 and lost[0] > 0 and lost[0] < lost[1] and lost[2] > 0 and lost[2] < lost[1],
+		"Volley lands in full on its target and splashes the rest of the group"
+	)
+
+	fresh([2, 0, 1, 3])
+	g.select_target(g.enemies[1])
+	g.end_turn()
+	check(
+		g.active_hero() == 0 and g.target == g.enemies[0],
+		"A melee hero’s turn moves the target off a monster they cannot reach"
+	)
+	g.end_turn()
+	g.end_turn()
+	g.end_turn()
+	advance(4)
+	until_hero(2)
+	check(g.target == g.enemies[1], "Each hero keeps their own choice of target")
+
+	fresh([])
+	var from = g.enemies[0].tile
+	g.tile = Vector2i(4, 8)
+	g.march(g.enemies[0], from + Vector2i.UP)
+	check(
+		g.enemies[1].tile == from + Vector2i.UP and g.enemies[0].tile == g.enemies[1].tile,
+		"A group moves as one"
+	)
+	var hits = {}
+	for attempt in 40:
+		fresh()
+		g.combat_rng.seed = attempt
+		hp = g.hp.duplicate()
+		g.impact(g.enemies[1], false)
+		for h in 4:
+			if g.hp[h] < hp[h]:
+				hits[g.order.find(h)] = true
+	check(hits.has(2) or hits.has(3), "The rear rank can strike the party’s rear row")
+	hits = {}
+	for attempt in 40:
+		fresh()
+		g.combat_rng.seed = attempt
+		hp = g.hp.duplicate()
+		g.impact(g.enemies[0], false)
+		for h in 4:
+			if g.hp[h] < hp[h]:
+				hits[g.order.find(h)] = true
+	check(not hits.has(2) and not hits.has(3), "The front rank can only reach the party’s front row")
+
+	var gen = load("res://scripts/layout.gd")
+	var fair = true
+	var grouped = 0
+	for run in 60:
+		for d in 4:
+			var by_tile = {}
+			for foe in gen.make(run, d).foes:
+				by_tile[foe[1]] = by_tile.get(foe[1], []) + [foe[0]]
+			for kinds in by_tile.values():
+				var melee = kinds.filter(func(k): return k != 1).size()
+				fair = fair and kinds.size() <= 4 and melee <= 2 and kinds.size() - melee <= 2
+				# A Wickling never stands alone: it would have nothing to hide behind.
+				fair = fair and (melee > 0 or kinds.size() == 0)
+				if kinds.size() > 1:
+					grouped += 1
+	check(fair, "Generated groups hold at most four, two to a rank, with melee in front")
+	check(grouped >= 60 * 5, "Most generated encounters are groups")
 
 	# The action bar: keys 1–4 follow whatever the bar shows.
 	fresh()
@@ -367,7 +547,7 @@ func _initialize():
 		"The bar lists the active hero’s attack, skill, cast and defend"
 	)
 	g.press(0)
-	check(g.energy[0] == 78 and g.active_hero() == 1, "Key 1 attacks with the active hero")
+	check(g.energy[0] == 95 and g.active_hero() == 1, "Key 1 attacks with the active hero")
 	g.press(3)
 	check(g.guarding.has(1) and g.active_hero() == 2, "Key 4 defends")
 	g.press(2)
@@ -390,11 +570,15 @@ func _initialize():
 		"A held cast leaves only release and cancel"
 	)
 	g.press(1)
-	check(not g.channel.has(2) and g.available(2), "Key 2 cancels the held cast")
+	check(not g.channel.has(2) and g.active_hero() != 2, "Key 2 cancels the held cast and ends the turn")
+	# Brom's Guard keeps the Wickling from silencing the second attempt.
+	until_hero(0)
+	g.act(4)
+	until_hero(2)
 	g.press(2)
 	until_hero(2)
 	g.press(0)
-	check(g.charges[2] == 2 and not g.channel.has(2), "Key 1 releases the held cast")
+	check(g.charges[2] == 4 and not g.channel.has(2), "Key 1 releases the held cast")
 
 	fresh([1, 0, 2, 3])
 	g.press(1)
@@ -406,22 +590,27 @@ func _initialize():
 	)
 
 	fresh()
-	var guard = g.enemies[0]
-	check(g.estimate(0, guard) == 24, "Undiscovered resistances stay out of the damage preview")
-	g.record(guard, "traits", g.TRAITS[0])
-	check(g.estimate(0, guard) == 20, "Known resistances show in the damage preview")
-	g.energy[0] = 5
-	check(g.estimate(0, guard) == 10, "The preview accounts for low stamina")
-	var dealt = {}
-	for attempt in 30:
-		fresh()
-		g.combat_rng.seed = attempt
-		life = g.enemies[0].hp
-		g.act(0, g.enemies[0])
-		dealt[life - g.enemies[0].hp] = true
-	dealt.erase(0)
-	dealt.erase(30)
-	check(dealt.keys() == [20], "A clean hit deals exactly the previewed damage")
+	check(g.estimate(0, g.enemies[0]) == [9, 12], "The preview gives the range a hit can deal")
+	g.spawn(2, Vector2i(3, 6), 22, 0.)
+	var skitter = g.enemies.back()
+	check(g.estimate(2, skitter) == [7, 9], "Undiscovered weaknesses stay out of the preview")
+	g.record(skitter, "traits", g.TRAITS[2])
+	check(g.estimate(2, skitter) == [10, 13], "Known weaknesses show in the preview")
+	g.energy[0] = 2
+	check(g.estimate(0, g.enemies[0]) == [4, 6], "The preview accounts for low stamina")
+	check(g.estimate(5, g.enemies[0]) == [26, 35], "Lunge previews its reduced damage")
+	check(g.estimate(6, g.enemies[0]) == [22, 30], "Frost previews its reduced damage")
+	check(g.cast_estimate(0, g.enemies[0]) == [53, 71], "Crush previews its reduced damage")
+	check(g.cast_estimate(1, g.enemies[0]) == [43, 57], "Volley previews its direct hit")
+	check(g.cast_estimate(2, g.enemies[0]) == [66, 90], "Flare previews its reduced damage")
+	var attack = g.hud.slots()[0]
+	check(
+		attack.chip == 0 and attack.cost == "Tired",
+		"The attack button warns that a tired swing breaks no guard"
+	)
+	g.energy[0] = 100
+	g.enemies[0].guard = 2
+	check(g.hud.slots()[0].sub.contains("BREAK"), "The button says when a hit will break guard")
 
 	# Staging: the same rules played out over timed beats.
 	fresh([0, 1, 2, 3], true)
@@ -435,7 +624,7 @@ func _initialize():
 	g.end_turn()
 	g.move(0, 2)
 	check(
-		g.energy[0] == 78 and not g.guarding.has(0) and g.facing == 0,
+		g.energy[0] == 95 and not g.guarding.has(0) and g.facing == 0,
 		"Input waits while the swing plays"
 	)
 	for n in 12:
@@ -497,6 +686,17 @@ func _initialize():
 	)
 	advance(1.2)
 	check(not last.sprite.visible and g.freeze <= 0, "The fallen monster sinks out of sight")
+
+	fresh()
+	var unseen = func(f): return f.kind == "side"
+	g.impact(g.enemies[0], false)
+	check(not g.fx.any(unseen), "A blow from ahead needs no direction mark")
+	g.facing = posmod(g.facing + 1, 4)
+	g.impact(g.enemies[0], false)
+	check(
+		g.fx.filter(unseen).map(func(f): return f.dir) == [3],
+		"A blow from outside the view marks the side it came from"
+	)
 	g.free()
 	await create_timer(.6).timeout
 	quit(fails)

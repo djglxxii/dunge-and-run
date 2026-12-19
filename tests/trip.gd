@@ -65,7 +65,7 @@ func fight():
 
 
 func walk(dest):
-	for step in 200:
+	for step in 2000:
 		if g.tile == dest:
 			return true
 		var from = {g.tile: g.tile}
@@ -93,6 +93,19 @@ func walk(dest):
 	return false
 
 
+# Stand where the floor's watch will come over its trap, and let it come.
+func approach_guard():
+	var dist = Layout.distances(g.state.plan, null, Layout.start(g.state))
+	var trap = g.state.trap
+	var stand = trap
+	for d in Layout.DIR:
+		if dist.get(trap + d, 999) < dist[trap]:
+			stand = trap + d
+	g.enter(g.depth, stand, Layout.DIR.find(trap - stand))
+	advance(6)
+	verify(g.engaged and g.occupied(trap), "The watch crosses its trap to reach the party")
+
+
 func _initialize():
 	await process_frame
 	g = load("res://scripts/trip.gd").new()
@@ -100,6 +113,7 @@ func _initialize():
 	g.saving = false
 	root.add_child(g)
 	g.set_process(false)
+	g.hire_starters()
 	g.saving = true
 	g.combat_rng.seed = 42
 	g.world_seed = (
@@ -111,8 +125,15 @@ func _initialize():
 	verify(g.depth == 0 and not g.home, "Enter generated first floor")
 	var first = g.state.plan.duplicate()
 	g.combat_rng.seed = 42
-	advance(3)
-	verify(g.engaged, "Contact without player movement")
+	advance(30)
+	turn(1)
+	turn(0)
+	verify(not g.engaged and g.hp == g.HP, "Waiting and looking around are safe")
+	for step in 6:
+		g.move(0, 0)
+		advance(1.5)
+	verify(not g.engaged and g.tile != Layout.start(g.state), "Nothing waits near the stair")
+	approach_guard()
 	party_turn()
 	var operator = g.active_hero()
 	g.interact()
@@ -125,7 +146,7 @@ func _initialize():
 	party_turn()
 	g.interact()
 	verify(
-		g.state.sprung and g.active_hero() != operator and trap_hp == 68 and caught.hp == trap_hp,
+		g.state.sprung and g.active_hero() != operator and trap_hp == 177 and caught.hp == trap_hp,
 		"Floor trap spends the active hero’s action and fires once"
 	)
 	g.act(2, g.target)
@@ -144,16 +165,20 @@ func _initialize():
 		"Hazard, smoke, escape and bestiary survive reload"
 	)
 	g.leave()
-	g.service("recruit")
-	g.service("swap")
+	# Ash: a Ranger at the class's base attributes.
+	g.recruits = [{"class": 4, "name": "Ash", "xp": 0, "stress": 0, "injury": 0, "practice": 0}]
+	g.service("guild")
+	g.service("hire0")
+	g.service("replace1")
+	g.service("cancel")
 	g.service("buy")
 	g.depart()
 	verify(
 		(
 			not g.engaged
 			and g.enemies[0].hp == remaining
-			and remaining < 110
-			and g.ranger
+			and remaining < 257
+			and g.cls(1) == 4
 			and g.potions == 4
 		),
 		"Retreat, recruit, supply and resume"
@@ -161,29 +186,29 @@ func _initialize():
 	advance(10)
 	fight()
 	for attempt in 6:
-		if g.paid.has("0/0"):
+		if g.paid.has("Brine Cells/0/0"):
 			break
 		advance(5)
 		fight()
-	verify(g.paid.has("0/0"), "Original guard defeated before reset")
+	verify(g.paid.has("Brine Cells/0/0"), "Original guard defeated before reset")
 	var initial = g.xp
 	g.leave()
 	g.rest()
 	g.depart()
-	verify(g.state.plan != first and g.enemies[0].hp == 110, "Rest regenerates floor")
-	advance(4)
+	verify(g.state.plan != first and g.enemies[0].hp == 257, "Rest regenerates floor")
+	approach_guard()
 	fight()
 	verify(g.xp == initial and g.enemies[0].hp == 0, "Repeated kill grants no XP")
-	for d in 2:
+	for d in Layout.FLOORS - 1:
 		var item = g.state.marks.find_key("key" if d == 0 else "plate")
 		verify(walk(item), "Reach puzzle item")
 		if d == 0:
-			verify(walk(Vector2i(7, 3)), "Reach gate")
+			verify(walk(Layout.gate(g.state) + Vector2i.DOWN), "Reach gate")
 			turn(0)
 			g.interact()
-		verify(g.state.unlocked and not g.cells.blocked.has(Layout.GATE), "Open gate")
+		verify(g.state.unlocked and not g.cells.blocked.has(Layout.gate(g.state)), "Open gate")
 		var room = g.state.marks.find_key("secret")
-		verify(walk(Vector2i(clampi(room.x, 1, 13), room.y)), "Reach hidden room")
+		verify(walk(Vector2i(clampi(room.x, 1, Layout.size(g.state) - 2), room.y)), "Reach hidden room")
 		turn(Layout.DIR.find(room - g.tile))
 		g.interact()
 		g.interact()
@@ -191,23 +216,28 @@ func _initialize():
 		if g.state.marks.values().has("chest"):
 			walk(g.state.marks.find_key("chest"))
 		verify(
-			g.potions == 5 + d and not g.state.marks.values().has("chest"),
+			g.potions == 5 + d + (d + 2) / 2 and not g.state.marks.values().has("chest"),
 			"Collect potion exactly once"
 		)
-		verify(walk(Layout.DOWN), "Reach stairs")
-		g.state.pins.append(Layout.DOWN)
+		var stair = Layout.down(g.state)
+		verify(walk(stair), "Reach stairs")
+		g.state.pins.append(stair)
 		g.save_trip("quick")
 		g.interact()
 		verify(g.depth == d + 1, "Descend")
+		advance(15)
+		verify(not g.engaged, "Quiet landing after descending")
 		g.interact()
 		verify(g.depth == d and g.state.unlocked, "Ascend preserving state")
+		advance(15)
+		verify(not g.engaged, "Quiet landing after ascending")
 		g.load_trip("quick")
 		verify(
 			(
 				g.depth == d
-				and g.tile == Layout.DOWN
+				and g.tile == stair
 				and g.state.secret
-				and g.state.pins.has(Layout.DOWN)
+				and g.state.pins.has(stair)
 			),
 			"Restore quicksave"
 		)
@@ -246,15 +276,22 @@ func _initialize():
 	g.rest()
 	verify(g.hp.min() > 0 and not g.floors, "Recover at zero gold")
 	g.build()
-	g.enter(1, g.START, 0)
-	advance(4)
+	g.enter(1, Layout.start(g.floors[1]), 0)
+	approach_guard()
 	party_turn()
 	operator = g.active_hero()
 	g.interact()
-	advance(.6)
+	# The gate lands on the whole group, so the hit-stop runs longer.
+	advance(2)
 	verify(
 		g.state.sprung and g.active_hero() != operator, "Portcullis spends an action on floor two"
 	)
+	g.build()
+	var landing = Layout.start(g.floors[0])
+	g.floors[0].foes[0][1] = landing + Vector2i.UP * 2
+	g.enter(0, landing, 0)
+	advance(20)
+	verify(not g.engaged and g.enemies[0].tile.distance_to(landing) > 2, "Legacy guard moved off landing")
 	for name in ["auto", "quick"]:
 		DirAccess.remove_absolute(g.slot_path + "." + name)
 	g.free()
